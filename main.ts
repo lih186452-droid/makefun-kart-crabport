@@ -16,7 +16,8 @@ const caps = {
 
 await mkdir(outputDir, { recursive: true });
 for (const directory of ["game", "screenshots"]) {
-  await cp(directory, join(outputDir, directory), { recursive: true });
+  const source = new URL(`./${directory}`, import.meta.url);
+  await cp(source, join(outputDir, directory), { recursive: true });
 }
 
 const dossier = await buildDossier(outputDir, caps);
