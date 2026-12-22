@@ -1,112 +1,115 @@
 import assert from 'node:assert/strict'
-import {distance,tau} from './game/src/config.js'
-import {count,road,point,entry,exit,advance,locate} from './game/src/track.js'
-import {kart,tier,drive,hit,rotation} from './game/src/physics.js'
-import {race,step,octopusChance} from './game/src/items.js'
-import {arrange} from './game/src/shots.js'
-import {scene} from './game/src/render.js'
-import {hud} from './game/src/hud.js'
+import {N,point,advance,locate,bridge,road} from './game/src/track.js'
+import {racer,drive,hit,timers,finish,tier} from './game/src/physics.js'
+import {pilot} from './game/src/ai.js'
+import {drawItem,types} from './game/src/items.js'
+import {stage} from './game/src/shots.js'
 
-function test(name,run){
-  try{
-    run()
+function test(name,fn) {
+  try {
+    fn()
     console.log('PASS',name)
-  }catch(error){
+  } catch(error) {
     console.error('FAIL',name,error)
     process.exitCode = 1
   }
 }
-const dt = 1/60
-const gas = {power:1,steer:0}
 test('closed spline',()=>{
-  assert(count>=600 && count<=900)
-  assert.deepEqual(point(0),point(count))
-  road.forEach((p,i)=>assert(distance(p,point(i+1))<10))
+  assert.deepEqual(point(N),point(0))
+  assert(road.every(p=>p.step>0 && p.step<13))
 })
-test('lap boundaries and reverse',()=>{
-  const c = kart(0)
-  for(let i=0;i<=3*count;i++){
-    assert.equal(advance(c,i%count),i===3*count)
-    assert.equal(c.lap,Math.min(3,1+Math.floor(i/count)))
-  }
-  advance(c,count-1)
-  assert.equal(c.progress,3*count-1)
+test('start grid and reverse crossing',()=>{
+  const p = racer(0)
+  advance(p,1)
+  assert.equal(p.progress,1)
+  advance(p,N-2)
+  assert.equal(p.progress,-2)
 })
-test('ice shortcut on every lap',()=>{
-  const c = kart(0)
-  for(let lap=0;lap<3;lap++){
-    for(let i=0;i<=entry;i++) advance(c,i)
-    for(let x=750;x>=510;x-=6){
-      const previous = c.progress
-      advance(c,locate({x,y:280}).index)
-      assert(c.progress>=previous-2)
+test('three laps via bridge and player finish',()=>{
+  const p = racer(0)
+  for(let lap=0;lap<3;lap++) {
+    for(let i=0;i<N;i++) {
+      const pos = i>=160 && i<=224 ? bridge((i-160)/64) : point(i)
+      const old = p.progress
+      advance(p,locate(pos).index)
+      assert(Math.abs(p.progress-old)<10)
+      assert(!finish(p,42))
     }
-    assert.equal(c.progress,lap*count+exit)
-    for(let i=exit;i<=count;i++) advance(c,i%count)
-    assert.equal(c.progress,(lap+1)*count)
+    advance(p,0)
+    assert.equal(p.progress,(lap+1)*N)
+    assert.equal(finish(p,43),lap===2)
   }
 })
-test('two drift releases',()=>{
-  for(const [frames,level] of [[29,0],[30,1],[72,2]]){
-    const c = kart(0)
-    c.speed = 120
-    for(let i=0;i<frames;i++) drive(c,{...gas,drift:true},dt)
-    assert.equal(tier(c.charge),level)
-    drive(c,gas,dt)
-    assert.equal(c.boost,[0,.65,1.28][level])
+const keys = {gas:true,turn:0}
+for(const [charge,level,duration] of [[.49,0,0],[.5,1,.8],[1.2,2,1.55]]) {
+  test('drift release '+level,()=>{
+    const p = racer(0)
+    p.speed = 180
+    p.charge = charge-.01
+    drive(p,{...keys,drift:true,turn:1},.01)
+    assert.equal(tier(p),level)
+    assert.notEqual(p.a,p.heading)
+    drive(p,keys,.01)
+    assert.equal(p.boost,duration)
+    assert.equal(p.charge,0)
+  })
+}
+test('ice slows unboosted driver',()=>{
+  for(const boost of [0,1]) {
+    const p = Object.assign(racer(0),bridge(.5),{speed:240,boost,progress:192})
+    assert(locate(p).ice)
+    drive(p,keys,.02)
+    assert(boost?p.speed>240:p.speed<240)
   }
 })
-test('ice traction and boost',()=>{
-  const cross = boost=>{
-    const c = Object.assign(kart(0),{x:690,y:280,dir:Math.PI,heading:Math.PI,speed:220,boost})
-    for(let i=0;i<15;i++) drive(c,gas,dt)
-    return c.speed
-  }
-  assert(cross(0)<120)
-  assert(cross(1)>350)
+test('octopus comeback odds',()=>{
+  const count = rank=>Array.from({length:100},(_,i)=>drawItem(rank,i/100)).filter(x=>x===types[3]).length
+  assert(count(6)>count(1))
 })
-test('octopus comeback weighting',()=>{
-  for(let i=1;i<6;i++) assert(octopusChance(i)<octopusChance(i+1))
+test('one spin and two second immunity',()=>{
+  const p = racer(0)
+  const a = p.a
+  assert(hit(p))
+  for(let i=0;i<90;i++) timers(p,.01)
+  assert(Math.abs(p.a-a-2*Math.PI)<1e-8)
+  assert.equal(p.guard,2)
+  assert(!hit(p))
+  timers(p,2)
+  assert(hit(p))
 })
-test('one spin and two seconds of immunity',()=>{
-  const c = kart(0)
-  assert(hit(c))
-  for(let i=0;i<54;i++){
-    assert(Math.abs(rotation(c)-tau*i/54)<1e-8)
-    drive(c,gas,dt)
-  }
-  assert(c.spin<1e-8)
-  assert(!hit(c))
-  for(let i=0;i<119;i++) drive(c,gas,dt)
-  assert(!hit(c))
-  drive(c,gas,dt)
-  assert(hit(c))
-})
-test('five AI finish three laps',()=>{
-  const g = race()
-  for(let i=0;i<7200;i++) step(g,{power:0,steer:0},dt)
-  for(const c of g.cars.slice(1)) assert(c.time>0 && c.progress>=count*3)
-})
-test('player finish locks time',()=>{
-  const g = race()
-  const c = g.cars[0]
-  Object.assign(c,point(-1),{progress:count*3-1,speed:200})
-  c.heading = c.dir
-  step(g,gas,dt)
-  step(g,gas,dt)
-  assert(c.time>0)
-  const time = c.time
-  step(g,gas,dt)
-  assert.equal(c.time,time)
-})
-test('render start and all staged races',()=>{
-  const ctx = new Proxy({},{get:(obj,key)=>obj[key]??(()=>{})})
-  globalThis.document = {createElement:()=>({getContext:()=>ctx})}
-  for(const shot of ['start','hero','grid','shortcut','finish']){
-    const g = race()
-    const state = shot==='start'?'start':arrange(g,shot)
-    if(shot==='hero') assert.equal(g.order[2].id,0)
-    scene(ctx,g,1)
-    hud(ctx,g,state)
+test('all AI finish',()=>{
+  const player = racer(0)
+  for(let id=1;id<=5;id++) {
+    const bot = racer(id)
+    for(let i=1;i<=10800;i++) {
+      pilot(bot,player,1/60)
+      if(finish(bot,i/60)) break
+    }
+    assert(bot.finish)
   }
 })
+test('hero standings',()=>{
+  const g = {cars:Array.from({length:6},(_,i)=>racer(i)),objects:[]}
+  stage(g,'hero')
+  assert.equal(g.cars.filter(c=>c.progress>g.cars[0].progress).length,2)
+  assert.equal(g.cars[0].item,'OCTOPUS')
+})
+
+const context = new Proxy({},{
+  get(target,key) {
+    return target[key] ?? (()=>{})
+  }
+})
+const canvas = {getContext:()=>context}
+globalThis.document = {querySelector:()=>canvas,createElement:()=>canvas}
+globalThis.window = {addEventListener:()=>{}}
+for(const scene of ['hero','grid','shortcut','finish']) {
+  globalThis.location = {search:'?shot='+scene}
+  try {
+    await import('./game/src/main.js?scene='+scene)
+    console.log('PASS mock canvas',scene)
+  } catch(error) {
+    console.error('FAIL mock canvas',scene,error)
+    process.exitCode = 1
+  }
+}

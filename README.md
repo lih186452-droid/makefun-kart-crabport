@@ -4,22 +4,26 @@
 
 # CRABPORT GRAND PRIX 蟹港大暴走
 
-退潮了，六只螃蟹抢着把废铁卡丁车开过鱼市。跟着黄色三角找到朱红色的 CHILLI，跑完三圈，争夺当天的头号渔获。整条赛道同屏可见，港口、车手和纸纹由 Canvas 绘制，Web Audio 合成音效，无需外部素材。
+退潮了，六只螃蟹把废铁卡丁车推上鱼市码头。驾驶朱红色的 CHILLI 抢跑三圈。
+整条双叶赛道同屏可见。盯住发夹弯的轮胎印，留一段加速穿过冰桥。
 
-## 驾驶
+## 操作
 
-- 回车或点击开始，结算后同样操作再跑一局。
-- W / ↑ 加速，A D / ← → 转向，S / ↓ 刹车并倒车。
-- 按住空格或 Shift 漂移。半秒出黄火星，1.2 秒出红火星，松开获得加速。盯住发夹弯入口的胎印，带着加速从右向左滑过冰桥。
-- 撞黄色鱼骨箱，轮盘停下后按 E。渔网留在车后，河豚向前弹射，汽水加速，章鱼抓住前车借力。落后时更容易拿到章鱼。
-- M 切换声音。
+- 点击或回车开始，结算后再按一次重赛。
+- WASD 或方向键驾驶，S 或下方向刹车、倒车。
+- 空格或 Shift 漂移，蓄力半秒出黄火，1.2 秒出红火。松开加速。
+- 撞黄色鱼骨箱抽道具，按 E 放网、发射河豚、喝汽水或用章鱼拉住前车。
+- M 切换静音。
 
-## 本地运行
+## 运行
 
-使用 Node 22.18+，在仓库根目录运行 `node serve.ts`，打开 http://localhost:8080 。用 `node test.mjs` 验证比赛逻辑，用 `MAKEFUN_OUTPUT_DIR=out node main.ts` 打包。
+使用支持 TypeScript 类型擦除的 Node 22.18+。在仓库根目录运行
+`node serve.ts`，访问 http://127.0.0.1:8080/ 。游戏资源全部本地绘制，声音由 Web Audio 合成。
 
-在网址末尾添加 `?shot=hero`、`?shot=grid`、`?shot=shortcut` 或 `?shot=finish` 预览固定场景。安装 Playwright 和 Chromium 后运行 `node capture.cjs` 更新四张 JPEG。
+- `node test.mjs` 运行逻辑测试。
+- `node capture.cjs` 使用 ../tools 的 Playwright 和 Chromium 生成四张截图。
+- `MAKEFUN_OUTPUT_DIR=out node main.ts` 打包游戏、截图和 dossier.json。
 
 ## 许可
 
-[MIT](LICENSE) © 2026 lih186452-droid
+MIT © 2026 lih186452-droid

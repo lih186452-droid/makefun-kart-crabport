@@ -1,79 +1,68 @@
-import {distance,seeded} from './config.js'
-import {point} from './track.js'
-import {hit,kart,drive} from './physics.js'
-import {pilot} from './ai.js'
-export const labels = ['FISHING NET','PUFFER','SODA','OCTOPUS']
-export const octopusChance = rank=>.04+.066*(rank-1)
-export function race(sound=()=>{}){
-  const cars = Array.from({length:6},(_,i)=>kart(i))
-  const boxes = [96,285,609].flatMap(n=>[-33,0,33].map(l=>({...point(n,l),wait:0})))
-  return {cars,boxes,objects:[],order:cars.slice(),clock:0,random:seeded(123),sound}
+import {point,wrap} from './track.js'
+import {distance} from './config.js'
+import {hit} from './physics.js'
+
+export const types = ['FISHING NET','PUFFER','SODA','OCTOPUS']
+export function drawItem(rank,r) {
+  const chance = rank>=4 ? .4 : .09
+  return r<chance ? types[3] : types[Math.floor((r-chance)*3/(1-chance))]
 }
-export function use(g,c){
-  if(c.item===null || c.roll || c.spin) return
-  const item = c.item
-  c.item = null
-  if(item<2){
-    const gap = item?32:-36
-    g.objects.push({item,owner:c.id,dir:c.dir,age:0,
-      x:c.x+gap*Math.cos(c.dir),y:c.y+gap*Math.sin(c.dir)})
-  }else{
-    c.boost = 1.45
-    if(item===3){
-      const target = g.order[g.order.indexOf(c)-1]
-      if(target && !target.immune){
-        c.link = target
-        target.slow = 1.6
+export function boxes() {
+  return [98,385,645].flatMap(i=>[-32,0,32].map(lane=>({...point(i,lane),wait:0})))
+}
+function use(g,c) {
+  const ahead = g.order.filter(p=>!p.finish && p.progress>c.progress).pop()
+  switch(c.item) {
+    case types[0]:
+      g.objects.push({...point(c.progress-5),owner:c,life:7,net:true,x:c.x-38*Math.cos(c.a),y:c.y-38*Math.sin(c.a)})
+      break
+    case types[1]:
+      g.objects.push({x:c.x,y:c.y,owner:c,life:2,index:c.progress,a:c.a})
+      break
+    case types[3]:
+      if(ahead) {
+        c.target = ahead
+        c.link = .8
+        if(!ahead.guard) ahead.slow = 1.45
       }
-    }
+      c.boost = 1.45
+      break
+    default:
+      c.boost = 1.1
   }
-  g.sound('boost')
+  if(c.boost) g.sound('boost')
+  c.item = null
 }
-export function rankCars(g){
-  g.order.sort((a,b)=>(a.time??Infinity)-(b.time??Infinity)||b.progress-a.progress)
-}
-export function step(g,input,dt){
-  g.clock += dt
-  for(const b of g.boxes) b.wait = Math.max(0,b.wait-dt)
-  for(const c of g.cars){
-    if(c.time!==null) continue
-    const key = c.id?pilot(c,g.cars[0]):input
-    const previousBoost = c.boost
-    const finished = drive(c,key,dt)
-    if(!c.id && c.boost>previousBoost) g.sound('boost')
-    if(finished){
-      c.time = g.clock
-      c.item = null
-      if(!c.id) g.sound('finish')
-      continue
-    }
-    if(!c.boost) c.link = null
-    c.roll = Math.max(0,c.roll-dt)
-    if(c.item===null){
-      const b = g.boxes.find(p=>!p.wait && distance(c,p)<29)
-      if(b){
+export function items(g,dt,fire) {
+  for(const b of g.boxes) b.wait -= dt
+  for(const c of g.cars) {
+    if(c.spin || c.finish) continue
+    if(!c.item) {
+      const b = g.boxes.find(b=>b.wait<=0 && distance(b,c)<28)
+      if(b) {
         b.wait = 2
-        c.roll = .72
-        c.item = g.random()<octopusChance(g.order.indexOf(c)+1)?3:Math.floor(g.random()*3)
+        c.item = drawItem(g.order.indexOf(c)+1,g.random())
+        c.roll = .65
         if(!c.id) g.sound('pickup')
       }
     }
-    if(c.id?g.random()<dt*.49:key.use) use(g,c)
+    c.roll = Math.max(0,c.roll-dt)
+    if(c.item && !c.roll && (c.id ? g.random()<dt*.43 : fire)) use(g,c)
   }
-  for(const o of g.objects){
-    o.age += dt
-    if(o.item){
-      o.x += 408*dt*Math.cos(o.dir)
-      o.y += 408*dt*Math.sin(o.dir)
+  for(const o of g.objects) {
+    o.life -= dt
+    if(!o.net) {
+      const goal = point(o.index+9)
+      o.a = Math.atan2(goal.y-o.y,goal.x-o.x)
+      o.x += Math.cos(o.a)*dt*393
+      o.y += Math.sin(o.a)*dt*393
+      if(distance(goal,o)<32) o.index = wrap(o.index+5)
     }
-    for(const c of g.cars){
-      if(c.id!==o.owner && distance(c,o)<34 && hit(c)){
-        g.sound('hit')
-        o.age = 20
-        break
-      }
+    const victim = g.cars.find(c=>c!==o.owner && distance(o,c)<33 && hit(c))
+    if(victim) {
+      g.sound('hit')
+      o.life = 0
     }
   }
-  g.objects = g.objects.filter(o=>o.age<(o.item?2:9))
-  rankCars(g)
+  g.objects = g.objects.filter(o=>o.life>0)
 }

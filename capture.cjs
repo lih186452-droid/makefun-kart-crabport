@@ -1,39 +1,38 @@
-const path = require('node:path')
 const fs = require('node:fs/promises')
-const shots = require('./shots.json')
+const path = require('node:path')
 const tools = path.resolve(__dirname,'../../tools')
-const {chromium} = require(require.resolve('playwright',{paths:[tools,__dirname]}))
+const {chromium} = require(require.resolve('playwright',{paths:[tools]}))
+const shots = require('./shots.json')
 
-async function capture(){
+async function capture() {
   const browser = await chromium.launch({
     args:['--single-process','--no-zygote','--disable-gpu']
   })
-  try{
-    const page = await browser.newPage({offline:true,viewport:{width:1280,height:800}})
+  try {
+    const page = await browser.newPage({viewport:{width:1280,height:800},offline:true})
     const errors = []
     page.on('pageerror',error=>errors.push(error))
-    await page.route('**/*',route=>{
+    await page.route('**/*',async route=>{
       const url = new URL(route.request().url())
-      if(url.hostname!=='crab.test') return route.abort()
-      const file = url.pathname==='/'?'/index.html':url.pathname
-      if(!/^\/(index\.html|src\/[a-z]+\.js)$/.test(file)) return route.abort()
-      return route.fulfill({path:path.join(__dirname,'game',file)})
+      if(url.origin!=='http://crabport.local') return route.abort()
+      const file = path.join(__dirname,'game',url.pathname)
+      await route.fulfill({path:file})
     })
-    for(const [shot,name] of Object.entries(shots)){
-      await page.goto('http://crab.test/?shot='+shot)
+    await fs.mkdir('screenshots',{recursive:true})
+    for(const [scene,file] of Object.entries(shots)) {
+      await page.goto('http://crabport.local/index.html?shot='+scene)
       await page.evaluate(()=>document.fonts.ready.then(()=>true))
       if(errors.length) throw errors[0]
       let bytes
-      for(let quality=95;quality>=5;quality-=3){
+      for(let quality=94;quality>=2;quality-=4) {
         bytes = await page.screenshot({type:'jpeg',quality})
         if(bytes.length<262144) break
       }
-      if(errors.length) throw errors[0]
-      if(bytes.length>=262144) throw Error(name+' exceeds 256 KiB')
-      await fs.writeFile(path.join(__dirname,'screenshots',name),bytes)
-      console.log(name,bytes.length,'bytes')
+      if(bytes.length>=262144) throw Error(file+' exceeds budget')
+      await fs.writeFile(path.join('screenshots',file),bytes)
+      console.log(file,bytes.length)
     }
-  }finally{
+  } finally {
     await browser.close()
   }
 }

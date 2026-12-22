@@ -1,146 +1,116 @@
-import {colors,ink,cream,tau} from './config.js'
-import {rotation,tier} from './physics.js'
-export const yellow = '#ffce25'
-export function box(c,x,y,w,h,color,border=0){
-  c.fillStyle = color
-  c.fillRect(x,y,w,h)
-  if(border){
-    c.strokeStyle = ink
-    c.lineWidth = border
-    c.strokeRect(x,y,w,h)
+import {c,rect,oval,path,label,local} from './render.js'
+import {ink,cream,gold,colors} from './config.js'
+import {tier} from './physics.js'
+import {types} from './items.js'
+
+export function crab(color) {
+  for(const side of [-1,1]) {
+    const y = side*17
+    path([[0,0],[4,y],[14,y]],ink,8)
+    oval(13,y,10,8,color,2.5)
+    path([[24,y-4],[15,y],[24,y+3]],ink)
+    path([[0,y/3],[10,y/2]],ink,6)
+  }
+  oval(-2,0,12,14,color,3)
+  oval(-5,-6,5,2,'#ffffff88')
+  for(const y of [-7,7]) {
+    oval(9,y,6,5,cream,2)
+    oval(12,y,2,3,ink)
   }
 }
-export function oval(c,x,y,w,h,color,border=2){
-  c.beginPath()
-  c.ellipse(x,y,w,h,0,0,tau)
-  c.fillStyle = color
-  c.fill()
-  if(border){
-    c.lineWidth = border
-    c.strokeStyle = ink
-    c.stroke()
-  }
-}
-export function path(c,points,color,width=0){
-  c.beginPath()
-  for(const p of points) c.lineTo(...p)
-  if(width){
-    c.strokeStyle = color
-    c.lineWidth = width
-    c.stroke()
-  }else{
-    c.fillStyle = color
-    c.fill()
-  }
-}
-export function type(c,text,x,y,size,color=cream,stroke=0){
-  c.font = 'italic 1000 '+size+'px Arial, sans-serif'
-  c.textAlign = 'center'
-  c.textBaseline = 'middle'
-  if(stroke){
-    c.strokeStyle = ink
-    c.lineWidth = stroke
-    c.strokeText(text,x,y)
-  }
-  c.fillStyle = color
-  c.fillText(text,x,y)
-}
-export function local(c,x,y,r,paint){
-  c.save()
-  c.translate(x,y)
-  c.rotate(r)
-  paint()
-  c.restore()
-}
-export function crab(c,id){
-  const color = colors[id]
-  for(const side of [-1,1]){
-    for(let j=-1;j<=1;j++){
-      path(c,[[side*8,j*5],[side*15,j*6+4]],ink,3)
-    }
-    oval(c,side*16,-6,7,8,color)
-    path(c,[[side*11,-13],[side*16,-6],[side*18,-15]],ink)
-  }
-  oval(c,0,0,13,10,color)
-  for(const s of [-6,6]){
-    oval(c,s,-8,4,5,cream)
-    oval(c,s+1,-9,2,3,ink,0)
-  }
-  path(c,[[-4,2],[0,4],[4,2]],ink,2)
-}
-export function drawCar(c,k,t){
-  const color = colors[k.id]
-  const level = tier(k.charge)
-  for(const s of [-11,11]){
-    path(c,k.marks.map(p=>[p.x-s*Math.sin(p.dir),p.y+s*Math.cos(p.dir)]),'#161923a6',5)
-  }
-  local(c,k.x,k.y,k.dir+rotation(k),()=>{
-    if(k.immune && !k.spin && Math.floor(t*10)%2) c.globalAlpha = .5
-    oval(c,-2,4,28,21,'#12152188',0)
-    for(const s of [-1,1]){
-      if(k.boost){
-        const y = s*9
-        const end = -63+8*Math.sin(45*t)
-        path(c,[[-18,y-9],[end,y+2],[-18,y+9]],'#ff5022')
-        path(c,[[-18,y-5],[end+13,y],[-18,y+5]],cream)
+function kart(p,time) {
+  const color = colors[p.id]
+  if(p.guard && Math.floor(time*12)%2) c.globalAlpha = .55
+  oval(p.x+3,p.y+6,27,21,'#10132294')
+  local(p.x,p.y,p.a,()=>{
+    for(const side of [-1,1]) {
+      const y = side*11
+      if(p.boost) {
+        path([[-19,y-8],[-70+7*Math.sin(time*42),y],[-19,y+8]],'#ff5722')
+        path([[-19,y-5],[-49,y],[-19,y+5]],gold)
       }
-      if(level){
-        for(let n=0;n<8;n++){
-          const x = 9+(n*17+t*95)%36
-          const y = s*(11+n*2)
-          path(c,[[-x,y],[-x-10,y+s*5]],level===2?'#ff4521':yellow,3)
-          oval(c,-x,y,1.6,1.6,cream,0)
+      if(tier(p)) {
+        for(let j=0;j<9;j++) {
+          const x = -24-(j*17+time*90)%43
+          const dy = y+side*(j*9%25)
+          path([[x,dy],[x-10,dy+side*4]],j%2?cream:tier(p)>1?'#ff5018':gold,3)
         }
       }
-      for(const x of [-21,8]){
-        box(c,x,s*16-5,15,10,ink)
-        box(c,x+2,s*16-3,8,2,'#667075')
+      for(const x of [-22,10]) {
+        rect(x,y*1.48-5,15,10,ink,2)
+        rect(x+4,y*1.48-4,3,8,'#58606b')
       }
     }
-    box(c,-22,-13,46,26,color,3)
-    box(c,15,-11,5,22,cream)
-    box(c,-24,-12,10,24,'#c08149',2)
-    for(const y of [-7,1,7]) oval(c,-19,y,5,2,'#bbe7df',1)
-    local(c,3,0,Math.PI/2,()=>crab(c,k.id))
-    oval(c,-10,0,8,8,cream)
-    type(c,k.id+1,-10,1,13,ink)
+    rect(-23,-14,46,28,color,3)
+    rect(20,-13,6,26,cream,2)
+    rect(-25,-12,12,24,'#bd7841',2)
+    for(let i=0;i<3;i++) oval(-20,-7+i*7,5,2,'#99c9bf',1)
+    crab(color)
+    rect(-16,-7,12,14,cream,1)
+    label(p.id+1,-10,1,12,ink)
   })
-  if(!k.id) type(c,'▼',k.x,k.y-39,24,yellow,5)
+  c.globalAlpha = 1
+  if(!p.id) {
+    path([[p.x-12,p.y-46],[p.x+12,p.y-46],[p.x,p.y-28]],ink)
+    path([[p.x-8,p.y-44],[p.x+8,p.y-44],[p.x,p.y-32]],gold)
+  }
 }
-export function icon(c,id,x,y){
-  local(c,x,y,0,()=>{
-    if(id===0){
-      oval(c,0,0,15,15,'#85beb3')
-      for(let i=-10;i<=10;i+=5){
-        path(c,[[i,-11],[i,11]],ink,2)
-        path(c,[[-11,i],[11,i]],ink,2)
+export function icon(type,x,y) {
+  local(x,y,0,()=>{
+    if(type===types[0]) {
+      oval(0,0,17,17,'#6dc9cc77',2)
+      for(let i=-10;i<=10;i+=5) {
+        path([[i,-12],[i,12]],cream,2)
+        path([[-12,i],[12,i]],cream,2)
       }
-    }else if(id===1){
-      for(let i=0;i<10;i++){
-        local(c,0,0,i*tau/10,()=>path(c,[[9,-5],[19,0],[9,5]],ink))
-      }
-      oval(c,0,0,13,13,yellow)
-      oval(c,4,-4,4,4,cream)
-      oval(c,6,-4,2,2,ink)
-      oval(c,12,3,4,3,'#ed5028')
-    }else if(id===2){
-      local(c,0,0,.28,()=>{
-        box(c,-10,-16,20,32,'#ff492a',3)
-        box(c,-9,-15,18,4,cream)
-        type(c,'ϟ',0,3,24,yellow,2)
-      })
-    }else if(id===3){
-      for(let i=-2;i<=2;i++){
-        path(c,[[i*4,3],[i*6,13],[i*8,9]],'#c18aff',5)
-      }
-      oval(c,0,-4,13,12,'#c18aff')
-      for(const s of [-5,5]) oval(c,s,-3,3,4,cream)
-    }else{
-      path(c,[[-12,-7],[-12,7],[-5,0]],'white')
-      path(c,[[-8,0],[9,0]],'white',3)
-      for(const i of [-4,1]) path(c,[[i-2,-6],[i,0],[i-2,6]],'white',2)
-      oval(c,9,0,4,6,'white',0)
-      oval(c,10,-1,1,1,ink,0)
+    } else if(type===types[1]) {
+      for(let i=0;i<10;i++) local(0,0,i*.628,()=>path([[9,-4],[20,0],[9,4]],gold))
+      oval(0,0,13,13,gold,2)
+      oval(5,-4,4,4,ink)
+      oval(9,6,5,3,'#ef5337')
+    } else if(type===types[2]) {
+      rect(-10,-15,20,30,'#15c4bb',2)
+      rect(-10,-16,20,4,cream)
+      label('⚡',0,3,18,gold)
+    } else if(type===types[3]) {
+      for(let i=-2;i<=2;i++) path([[i*4,3],[i*7,14],[i*9,10]],'#ef83ff',4)
+      oval(0,-4,14,14,'#dc68ef',2)
+      for(const i of [-5,5]) oval(i,-3,3,4,ink)
     }
   })
+}
+export function actors(g) {
+  for(const b of g.boxes) {
+    if(b.wait>0) continue
+    oval(b.x,b.y+10,15,7,'#10152777')
+    local(b.x,b.y-4+3*Math.sin(g.time*5+b.x),-.13,()=>{
+      rect(-13,-13,26,26,gold,3)
+      rect(-11,8,22,4,'#ee8420')
+      path([[-10,-6],[-4,0],[-10,6]],'white')
+      rect(-7,-1,15,2,'white')
+      for(const x of [-3,1]) rect(x,-6,2,12,'white')
+      oval(7,0,4,5,'white')
+      oval(8,-1,1,1,ink)
+    })
+  }
+  for(const o of g.objects) {
+    oval(o.x,o.y+6,18,8,'#10152388')
+    if(o.net) {
+      c.setLineDash([6,4])
+      c.beginPath()
+      c.arc(o.x,o.y,27,0,Math.PI*2)
+      c.strokeStyle = gold
+      c.lineWidth = 3
+      c.stroke()
+      c.setLineDash([])
+    }
+    icon(types[o.net?0:1],o.x,o.y-(o.net?0:22*Math.abs(Math.sin(o.life*9))))
+  }
+  for(const p of g.cars) {
+    if(p.link) path([p,[(p.x+p.target.x)/2,p.y+30],p.target],'#ef83ff',7)
+    for(const y of [-13,13]) {
+      path(p.trail.map(q=>[q.x-y*Math.sin(q.a),q.y+y*Math.cos(q.a)]),'#101523a6',5)
+    }
+  }
+  for(const p of [...g.cars].reverse()) kart(p,g.time)
 }

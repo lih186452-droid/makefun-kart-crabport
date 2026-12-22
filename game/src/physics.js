@@ -1,59 +1,72 @@
-import {tau,angle,clamp} from './config.js'
-import {point,locate,advance} from './track.js'
-export function kart(id){
-  const progress = -5-Math.floor(id/2)*13
-  const p = point(progress,id%2?23:-23)
-  return {...p,id,progress,lap:1,speed:0,heading:p.dir,spin:0,immune:0,
-    charge:0,boost:0,slow:0,marks:[],item:null,roll:0,time:null}
+import {clamp,tau} from './config.js'
+import {point,locate,advance,N} from './track.js'
+
+export function racer(id) {
+  const progress = -7-10*Math.floor(id/2)
+  const lane = id%2 ? -25 : 25
+  const pos = point(progress,lane)
+  return {...pos,progress,id,lane,heading:pos.a,speed:0,charge:0,
+    boost:0,spin:0,guard:0,slow:0,roll:0,item:null,trail:[],link:0}
 }
-const epsilon = 1e-9
-export const tier = t=>t+epsilon>=1.2?2:t+epsilon>=.5?1:0
-export function hit(c){
-  if(c.immune>0 || c.time!==null) return false
+export function hit(c) {
+  if(c.guard || c.spin || c.finish) return false
   c.spin = .9
-  c.immune = 2.9
-  c.speed *= .27
-  c.charge = c.boost = 0
+  c.speed *= .2
+  c.boost = 0
+  c.charge = 0
+  c.origin = c.a
   return true
 }
-export const rotation = c=>c.spin>0?tau*(1-c.spin/.9):0
-export function drive(c,key,dt){
-  for(const field of ['spin','immune','boost','slow']){
-    c[field] = c[field]<=dt+epsilon?0:c[field]-dt
+export function timers(c,dt) {
+  for(const k of ['guard','boost','slow','link']) c[k] = Math.max(0,c[k]-dt)
+  if(!c.spin) return false
+  c.spin = Math.max(0,c.spin-dt)
+  if(c.spin<1e-8) {
+    c.spin = 0
+    c.guard = 2
   }
-  const {ice,d,center} = locate(c)
-  const drift = key.drift && c.speed>80 && !c.spin
-  if(drift){
+  c.a = c.origin+tau*(1-c.spin/.9)
+  return true
+}
+export const tier = c => c.charge>=1.2 ? 2 : Number(c.charge>=.5)
+export function drive(c,key,dt,sound=()=>{}) {
+  const surface = locate(c)
+  const drift = key.drift && c.speed>90
+  if(drift) {
     c.charge += dt
-    c.marks.push({x:c.x,y:c.y,dir:c.dir})
-  }else{
-    const level = tier(c.charge)
-    if(level) c.boost = level===2?1.28:.65
+    c.trail.push({x:c.x,y:c.y,a:c.a})
+  } else {
+    if(tier(c)) {
+      c.boost = tier(c)===2 ? 1.55 : .8
+      sound('boost')
+    }
     c.charge = 0
-    c.marks.splice(0,2)
+    c.trail.shift()
   }
-  if(c.marks.length>64) c.marks.shift()
-  const power = c.spin?0:key.power
-  let limit = c.boost?395:(key.limit||242)
-  if(ice && !c.boost) limit = 85
-  if(c.slow) limit *= .55
-  if(!ice && d>49) limit *= .54
-  const target = c.spin?0:c.boost?limit:power<0?-94:limit*power
-  const rate = c.boost?1100:power<0 || c.speed>limit?500:power?196:103
-  c.speed += clamp(target-c.speed,-rate*dt,rate*dt)
-  if(!c.spin){
-    const turn = clamp(c.speed/60,-1,1)
-    c.dir += key.steer*dt*(drift?4.7:3.45)*turn
+  if(c.trail.length>70) c.trail.shift()
+  const ice = surface.ice && !c.boost
+  const limit = c.boost ? 438 : ice ? 124 : surface.gap>50 ? 110 : 277
+  const target = key.brake ? -108 : key.gas || c.boost ? limit*(c.slow?.56:1) : 0
+  c.speed += (target-c.speed)*Math.min(1,dt*(key.brake?3:ice?4:1.65))
+  c.a += key.turn*dt*(drift?3.65:2.96)*clamp(c.speed/85,-1,1)
+  const slip = c.a-c.heading
+  c.heading += Math.atan2(Math.sin(slip),Math.cos(slip))*Math.min(1,dt*(ice?2:drift?5:15))
+  c.x += Math.cos(c.heading)*dt*c.speed
+  c.y += Math.sin(c.heading)*dt*c.speed
+  const s = locate(c)
+  if(s.gap>57) {
+    const nx = (c.x-s.center.x)/s.gap
+    const ny = (c.y-s.center.y)/s.gap
+    c.x = s.center.x+nx*51
+    c.y = s.center.y+ny*51
+    c.speed *= .56
+    const normal = Math.atan2(ny,nx)
+    c.heading = normal+Math.PI/2+.22*Math.sign(Math.sin(c.heading-normal))
+    if(Math.sin(c.a-normal)<0) c.heading = normal-Math.PI/2-.22
   }
-  c.heading += angle(c.dir-c.heading)*Math.min(1,dt*(ice?2:drift?5:17))
-  c.x += Math.cos(c.heading)*c.speed*dt
-  c.y += Math.sin(c.heading)*c.speed*dt
-  if(!ice && d>57){
-    const normal = Math.atan2(center.y-c.y,center.x-c.x)
-    c.x += Math.cos(normal)*(d-53)
-    c.y += Math.sin(normal)*(d-53)
-    c.heading = normal
-    c.speed = Math.abs(c.speed)*.59
-  }
-  return advance(c,locate(c).index)
+  advance(c,s.index)
+}
+export function finish(c,time) {
+  if(c.progress>=3*N && !c.finish) c.finish = time
+  return Boolean(c.finish)
 }

@@ -1,50 +1,57 @@
-import {distance,clamp} from './config.js'
-const anchors = [
- [650,658],[880,670],[1110,625],[1180,476],[1050,403],
- [930,325],[1090,209],[980,107],[799,144],[750,280],
- [736,445],[630,513],[531,438],[510,280],[450,133],
- [243,118],[104,233],[192,343],[341,409],[160,526],
- [244,657],[450,669]
+import {clamp,distance} from './config.js'
+
+const knots = [
+  [650,684],[960,684],[1140,605],[1180,440],[1070,374],
+  [914,435],[814,354],[931,246],[1150,210],[1120,108],
+  [820,100],[655,202],[523,108],[245,95],[108,188],
+  [145,320],[343,284],[523,315],[581,469],[415,522],
+  [205,461],[98,559],[216,674],[438,684]
 ]
-export const count = anchors.length*36
-export const wrap = i=>(i%count+count)%count
-function spline(i){
-  const k = Math.floor(i/36)
-  const t = i/36-k
-  function axis(j){
-    const [a,b,c,d] = [-1,0,1,2].map(n=>anchors[(k+n+anchors.length)%anchors.length][j])
-    return b+t*.5*(c-a+t*(2*a-5*b+4*c-d+t*(3*b-a-3*c+d)))
+export const N = knots.length*32
+export const wrap = i => (i%N+N)%N
+function sample(i) {
+  const j = Math.floor(i/32)
+  const t = i/32-j
+  function axis(k) {
+    const [a,b,c,d] = [-1,0,1,2].map(n=>knots[(j+n+knots.length)%knots.length][k])
+    return b+t/2*(c-a+t*(2*a-5*b+4*c-d+t*(3*b-a-3*c+d)))
   }
   return {x:axis(0),y:axis(1)}
 }
-export const road = Array.from({length:count},(_,i)=>spline(i))
-export function point(i,offset=0){
-  const n = wrap(Math.round(i))
-  const p = road[n]
-  const q = road[wrap(n+1)]
-  const dir = Math.atan2(q.y-p.y,q.x-p.x)
-  return {x:p.x-offset*Math.sin(dir),y:p.y+offset*Math.cos(dir),dir}
+export const road = Array.from({length:N},(_,i)=>sample(i))
+road.forEach((p,i)=>{
+  const q = road[wrap(i+1)]
+  p.a = Math.atan2(q.y-p.y,q.x-p.x)
+  p.step = distance(p,q)
+})
+export function point(i,lane=0) {
+  const p = road[wrap(Math.round(i))]
+  return {x:p.x-Math.sin(p.a)*lane,y:p.y+Math.cos(p.a)*lane,a:p.a}
 }
-export const entry = 324
-export const exit = 468
-export function locate(car){
+export const start = 160
+export const end = 224
+export function bridge(t) {
+  return {x:914+17*t,y:435-189*t,a:Math.atan2(-189,17)}
+}
+export function locate(p) {
   let best = Infinity
   let index = 0
-  for(let i=0;i<count;i++){
-    const p = road[i]
-    const d = (p.x-car.x)**2+(p.y-car.y)**2
-    if(d<best){
+  road.forEach((q,i)=>{
+    const d = (q.x-p.x)**2+(q.y-p.y)**2
+    if(d<best) {
       best = d
       index = i
     }
+  })
+  const t = clamp((435-p.y)/189,0,1)
+  const q = bridge(t)
+  const gap = distance(q,p)
+  if(gap<39 && t>0 && t<1 && (gap*gap<best || t>.23 && t<.77)) {
+    return {index:start+t*(end-start),center:q,gap,ice:true}
   }
-  const ice = car.x>561 && car.x<698 && Math.abs(car.y-280)<39
-  if(ice) index = entry+(exit-entry)*(750-car.x)/240
-  return {ice,index,d:Math.sqrt(best),center:road[Math.round(index)]}
+  return {index,center:road[index],gap:Math.sqrt(best),ice:false}
 }
-export function advance(car,index){
-  const delta = wrap(index-car.progress+count/2)-count/2
-  car.progress += clamp(delta,-12,12)
-  car.lap = clamp(Math.floor(car.progress/count)+1,1,3)
-  return car.progress>=3*count
+export function advance(car,index) {
+  const delta = wrap(index-car.progress+N/2)-N/2
+  if(Math.abs(delta)<60) car.progress += delta
 }
