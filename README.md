@@ -1,29 +1,34 @@
-[![make.fun](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600)
-[![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/lih186452-droid/makefun-kart-crabport/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600/leaderboard)
-[![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/lih186452-droid/makefun-kart-crabport/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600/leaderboard)
+[![Make.fun](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600)
+[![Rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/lih186452-droid/makefun-kart-crabport/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600)
+[![Reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/lih186452-droid/makefun-kart-crabport/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600)
 
-# CRABPORT GRAND PRIX 蟹港大暴走
+# CRABPORT GRAND PRIX
 
-退潮了，六只螃蟹把废铁卡丁车推上鱼市码头。驾驶朱红色的 CHILLI 抢跑三圈。
-整条双叶赛道同屏可见。盯住发夹弯的轮胎印，留一段加速穿过冰桥。
+Race five rival crabs through a fishing port in a three-lap sprint. Take the northern ice bridge to cut the bend, or stay on asphalt for better steering and speed.
 
-## 操作
+Hold drift while steering to charge blue sparks. Release for a short boost or wait for orange sparks to earn a longer burst. Collect yellow boxes and wait for the roulette to stop. Fire a fishing net ahead, drop a puffer behind, drink soda for speed, or send an octopus after the highest-ranked rival. Trailing racers have better odds of finding an octopus.
 
-- 点击或回车开始，结算后再按一次重赛。
-- WASD 或方向键驾驶，S 或下方向刹车、倒车。
-- 空格或 Shift 漂移，蓄力半秒出黄火，1.2 秒出红火。松开加速。
-- 撞黄色鱼骨箱抽道具，按 E 放网、发射河豚、喝汽水或用章鱼拉住前车。
-- M 切换静音。
+## Controls
 
-## 运行
+| Keys | Action |
+| --- | --- |
+| Enter | Start or race again |
+| W / ↑ | Accelerate |
+| S / ↓ | Brake or reverse |
+| A D / ← → | Steer |
+| Space or Shift | Hold to drift, release to boost |
+| E | Use item |
+| M | Toggle sound |
+| R | Restart |
 
-使用支持 TypeScript 类型擦除的 Node 22.18+。在仓库根目录运行
-`node serve.ts`，访问 http://127.0.0.1:8080/ 。游戏资源全部本地绘制，声音由 Web Audio 合成。
+## Run locally
 
-- `node test.mjs` 运行逻辑测试。
-- `node capture.cjs` 使用 ../tools 的 Playwright 和 Chromium 生成四张截图。
-- `MAKEFUN_OUTPUT_DIR=out node main.ts` 打包游戏、截图和 dossier.json。
+With Node.js 22.18 or newer, run **node serve.ts** from the repository root and open [Crabport](http://localhost:8080). The game uses Canvas and Web Audio.
 
-## 许可
+Run **node test.mjs** for the logic checks. In the Make.fun workspace, run **MAKEFUN_OUTPUT_DIR=out node main.ts** to generate four JPEGs using the Playwright installation in ../../tools.
 
-MIT © 2026 lih186452-droid
+Preview [hero](http://localhost:8080/?shot=hero), [grid](http://localhost:8080/?shot=grid), [shortcut](http://localhost:8080/?shot=shortcut) or [finish](http://localhost:8080/?shot=finish). Press Enter to leave a staged scene and start a race.
+
+## License
+
+[MIT](LICENSE) © 2026 lih186452-droid

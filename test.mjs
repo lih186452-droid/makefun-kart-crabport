@@ -1,115 +1,114 @@
-import assert from 'node:assert/strict'
-import {N,point,advance,locate,bridge,road} from './game/src/track.js'
-import {racer,drive,hit,timers,finish,tier} from './game/src/physics.js'
-import {pilot} from './game/src/ai.js'
-import {drawItem,types} from './game/src/items.js'
-import {stage} from './game/src/shots.js'
+import assert from "node:assert/strict";
+import { distance, randomizer, tau } from "./game/src/config.js";
+import { point, points, advance, bridgePoint } from "./game/src/track.js";
+import { createKart, drive, finish, hit, spinAngle } from "./game/src/physics.js";
+import { inventory } from "./game/src/items.js";
+import { pilot } from "./game/src/ai.js";
 
-function test(name,fn) {
-  try {
-    fn()
-    console.log('PASS',name)
-  } catch(error) {
-    console.error('FAIL',name,error)
-    process.exitCode = 1
-  }
-}
-test('closed spline',()=>{
-  assert.deepEqual(point(N),point(0))
-  assert(road.every(p=>p.step>0 && p.step<13))
-})
-test('start grid and reverse crossing',()=>{
-  const p = racer(0)
-  advance(p,1)
-  assert.equal(p.progress,1)
-  advance(p,N-2)
-  assert.equal(p.progress,-2)
-})
-test('three laps via bridge and player finish',()=>{
-  const p = racer(0)
-  for(let lap=0;lap<3;lap++) {
-    for(let i=0;i<N;i++) {
-      const pos = i>=160 && i<=224 ? bridge((i-160)/64) : point(i)
-      const old = p.progress
-      advance(p,locate(pos).index)
-      assert(Math.abs(p.progress-old)<10)
-      assert(!finish(p,42))
-    }
-    advance(p,0)
-    assert.equal(p.progress,(lap+1)*N)
-    assert.equal(finish(p,43),lap===2)
-  }
-})
-const keys = {gas:true,turn:0}
-for(const [charge,level,duration] of [[.49,0,0],[.5,1,.8],[1.2,2,1.55]]) {
-  test('drift release '+level,()=>{
-    const p = racer(0)
-    p.speed = 180
-    p.charge = charge-.01
-    drive(p,{...keys,drift:true,turn:1},.01)
-    assert.equal(tier(p),level)
-    assert.notEqual(p.a,p.heading)
-    drive(p,keys,.01)
-    assert.equal(p.boost,duration)
-    assert.equal(p.charge,0)
-  })
-}
-test('ice slows unboosted driver',()=>{
-  for(const boost of [0,1]) {
-    const p = Object.assign(racer(0),bridge(.5),{speed:240,boost,progress:192})
-    assert(locate(p).ice)
-    drive(p,keys,.02)
-    assert(boost?p.speed>240:p.speed<240)
-  }
-})
-test('octopus comeback odds',()=>{
-  const count = rank=>Array.from({length:100},(_,i)=>drawItem(rank,i/100)).filter(x=>x===types[3]).length
-  assert(count(6)>count(1))
-})
-test('one spin and two second immunity',()=>{
-  const p = racer(0)
-  const a = p.a
-  assert(hit(p))
-  for(let i=0;i<90;i++) timers(p,.01)
-  assert(Math.abs(p.a-a-2*Math.PI)<1e-8)
-  assert.equal(p.guard,2)
-  assert(!hit(p))
-  timers(p,2)
-  assert(hit(p))
-})
-test('all AI finish',()=>{
-  const player = racer(0)
-  for(let id=1;id<=5;id++) {
-    const bot = racer(id)
-    for(let i=1;i<=10800;i++) {
-      pilot(bot,player,1/60)
-      if(finish(bot,i/60)) break
-    }
-    assert(bot.finish)
-  }
-})
-test('hero standings',()=>{
-  const g = {cars:Array.from({length:6},(_,i)=>racer(i)),objects:[]}
-  stage(g,'hero')
-  assert.equal(g.cars.filter(c=>c.progress>g.cars[0].progress).length,2)
-  assert.equal(g.cars[0].item,'OCTOPUS')
-})
+const silent = () => {};
+const dt = 1 / 120;
+const gas = { gas: 1, turn: 0 };
+let passed = 0;
+let failed = 0;
 
-const context = new Proxy({},{
-  get(target,key) {
-    return target[key] ?? (()=>{})
-  }
-})
-const canvas = {getContext:()=>context}
-globalThis.document = {querySelector:()=>canvas,createElement:()=>canvas}
-globalThis.window = {addEventListener:()=>{}}
-for(const scene of ['hero','grid','shortcut','finish']) {
-  globalThis.location = {search:'?shot='+scene}
+function check(name, run) {
   try {
-    await import('./game/src/main.js?scene='+scene)
-    console.log('PASS mock canvas',scene)
-  } catch(error) {
-    console.error('FAIL mock canvas',scene,error)
-    process.exitCode = 1
+    run();
+    passed++;
+    console.log("PASS", name);
+  } catch (error) {
+    failed++;
+    console.error("FAIL", name, error);
   }
 }
+
+check("closed spline", () => {
+  assert.deepEqual(point(points.length), point(0));
+  assert.ok(distance(point(-0.001), point(0)) < 0.01);
+  assert.ok(Math.cos(point(-1).angle - point(0).angle) > 0.99);
+});
+
+check("signed progress and laps", () => {
+  assert.equal(advance(points.length - 1, 1), 2);
+  assert.equal(advance(1, points.length - 1), -2);
+  for (const lap of [1, 2, 3]) {
+    const k = Object.assign(createKart(0), point(-0.1), { progress: lap * points.length - 0.1, speed: 150 });
+    drive(k, gas, dt, silent);
+    assert.ok(k.progress >= lap * points.length);
+    assert.equal(k.lap, Math.min(3, lap + 1));
+  }
+});
+
+check("two drift levels", () => {
+  for (const [frames, duration] of [[72, 0.62], [144, 1.25]]) {
+    const k = Object.assign(createKart(0), { speed: 120 });
+    for (let i = 0; i < frames; i++) {
+      Object.assign(k, point(0));
+      drive(k, { gas: 1, turn: 1, drift: true }, dt, silent);
+    }
+    drive(k, gas, dt, silent);
+    assert.equal(k.boost, duration);
+    assert.equal(k.charge, 0);
+  }
+});
+
+check("ice speed penalty", () => {
+  const ice = Object.assign(createKart(0), bridgePoint(0.5), { speed: 225 });
+  const road = Object.assign(createKart(0), point(0), { speed: 225 });
+  drive(ice, gas, dt, silent);
+  drive(road, gas, dt, silent);
+  assert.ok(ice.speed < road.speed);
+});
+
+check("octopus comeback odds", () => {
+  const order = Array.from({ length: 6 }, (_, i) => createKart(i));
+  const game = { order, random: () => 0 };
+  const counts = order.map(k => {
+    let total = 0;
+    for (let i = 0; i < 1000; i++) {
+      game.random = () => (i + 0.5) / 1000;
+      k.roll = dt;
+      inventory(game, k, false, dt);
+      if (k.item === "OCTOPUS") total++;
+    }
+    return total;
+  });
+  assert.deepEqual(counts, [20, 34, 76, 146, 244, 370]);
+});
+
+check("one spin and two seconds immunity", () => {
+  const k = createKart(0);
+  hit(k, silent);
+  let rotation = 0;
+  for (let i = 0; i < 240; i++) {
+    const before = spinAngle(k);
+    drive(k, { gas: 0, turn: 0 }, dt, silent);
+    const delta = spinAngle(k) - before;
+    rotation += delta < 0 ? delta + tau : delta;
+    if (i === 119) {
+      hit(k, silent);
+      assert.equal(k.spin, 0);
+      assert.ok(Math.abs(k.immune - 1) < 1e-9);
+    }
+  }
+  assert.ok(Math.abs(rotation - tau) < 1e-9);
+  assert.ok(k.immune < 1e-9);
+  drive(k, gas, dt, silent);
+  hit(k, silent);
+  assert.equal(k.immune, 2);
+});
+
+for (let id = 1; id <= 5; id++) {
+  check("AI finish " + id, () => {
+    const k = createKart(id);
+    const random = randomizer(id);
+    const player = createKart(0);
+    for (let frame = 0; frame < 120 * 120 && k.progress < finish; frame++) {
+      drive(k, pilot(k, player, random, dt), dt, silent);
+    }
+    assert.ok(k.progress >= finish, "progress " + k.progress);
+  });
+}
+
+console.log("PASS", passed, "FAIL", failed);
+if (failed) process.exitCode = 1;

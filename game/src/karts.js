@@ -1,116 +1,114 @@
-import {c,rect,oval,path,label,local} from './render.js'
-import {ink,cream,gold,colors} from './config.js'
-import {tier} from './physics.js'
-import {types} from './items.js'
+import { palette as p, tau } from "./config.js";
+import { spinAngle } from "./physics.js";
+import { items } from "./items.js";
+import { rect, dot, label, line } from "./render.js";
 
-export function crab(color) {
-  for(const side of [-1,1]) {
-    const y = side*17
-    path([[0,0],[4,y],[14,y]],ink,8)
-    oval(13,y,10,8,color,2.5)
-    path([[24,y-4],[15,y],[24,y+3]],ink)
-    path([[0,y/3],[10,y/2]],ink,6)
+export function icon(c, type, x, y) {
+  c.save();
+  c.translate(x, y);
+  dot(c, 0, 0, 15, p.ink);
+  if (type === items[0]) {
+    dot(c, 0, 0, 12, p.cream);
+    dot(c, 0, 0, 10, p.sea);
+    c.rotate(0.7);
+    for (const n of [-5, 0, 5]) {
+      rect(c, n, -9, 1, 18, p.cream);
+      rect(c, -9, n, 18, 1, p.cream);
+    }
+  } else if (type === items[2]) {
+    c.rotate(0.3);
+    rect(c, -7, -11, 14, 22, p.cream);
+    rect(c, -7, -8, 14, 16, p.curb);
+    label(c, "S", 0, 1, 14);
+  } else {
+    const fish = type === items[1];
+    const color = fish ? p.gold : "#da82ff";
+    if (fish) {
+      for (let i = 0; i < 8; i++) {
+        c.rotate(tau / 8);
+        rect(c, -1, -13, 3, 6, color);
+      }
+    } else {
+      for (const n of [-9, -3, 3, 9]) dot(c, n, 8, 3, color);
+    }
+    dot(c, 0, -1, 10, color);
+    for (const n of [-4, 4]) dot(c, n, -2, 2, p.ink);
   }
-  oval(-2,0,12,14,color,3)
-  oval(-5,-6,5,2,'#ffffff88')
-  for(const y of [-7,7]) {
-    oval(9,y,6,5,cream,2)
-    oval(12,y,2,3,ink)
+  c.restore();
+}
+
+function kart(c, k, t) {
+  c.save();
+  c.translate(k.x, k.y);
+  dot(c, 2, 4, 19, "#10203270");
+  if (k.immune && !k.spin && Math.floor(t * 12) % 2) c.globalAlpha = 0.48;
+  c.rotate(k.angle + spinAngle(k));
+  for (const s of [-1, 1]) {
+    if (k.boost) {
+      const length = 24 + 7 * Math.sin(t * 45 + s);
+      rect(c, -16 - length, s * 7 - 4, length, 8, "#ff7029");
+      rect(c, -30, s * 7 - 2, 16, 4, p.gold);
+    }
+    for (const x of [-16, 6]) {
+      rect(c, x, s * 13 - 4, 12, 8, p.ink);
+      rect(c, x + 3, s * 13 - 2, 5, 4, "#657487");
+    }
+    if (k.drifting) {
+      for (let i = 0; i < 5; i++) {
+        const d = (i * 5 + t * 80) % 25;
+        dot(c, -14 - d, s * (13 + d * 0.45), 2, k.charge >= 1 ? "#ff642c" : k.charge >= 0.42 ? p.ice : p.gold);
+      }
+    }
+  }
+  rect(c, -19, -12, 38, 24, p.ink);
+  rect(c, -17, -10, 34, 20, k.color);
+  dot(c, 1, 0, 13, p.ink);
+  dot(c, 1, 0, 11, k.color);
+  for (const s of [-1, 1]) {
+    rect(c, 5, s * 9 - 2, 10, 4, p.ink);
+    dot(c, 14, s * 14, 8, p.ink);
+    dot(c, 14, s * 14, 6, k.color);
+    dot(c, 20, s * 13, 3, p.ink);
+    dot(c, 12, s * 16, 1.8, p.cream);
+    rect(c, 4, s * 5 - 2, 9, 4, p.ink);
+    dot(c, 12, s * 5, 5, p.ink);
+    dot(c, 12, s * 5, 3.7, "white");
+    dot(c, 14, s * 5, 2, p.ink);
+  }
+  rect(c, -18, -9, 10, 18, "#8f502d");
+  rect(c, -16, -7, 6, 14, p.sand);
+  label(c, "🐟", -13, 0, 10);
+  c.restore();
+  label(c, k.id + 1, k.x, k.y, 12, p.ink);
+  if (!k.id) {
+    const y = k.y - 28 + 2 * Math.sin(t * 6);
+    line(c, [{x:k.x-9,y:y-10}, {x:k.x,y}, {x:k.x+9,y:y-10}], 6, p.ink);
+    c.fillStyle = p.gold;
+    c.fill();
   }
 }
-function kart(p,time) {
-  const color = colors[p.id]
-  if(p.guard && Math.floor(time*12)%2) c.globalAlpha = .55
-  oval(p.x+3,p.y+6,27,21,'#10132294')
-  local(p.x,p.y,p.a,()=>{
-    for(const side of [-1,1]) {
-      const y = side*11
-      if(p.boost) {
-        path([[-19,y-8],[-70+7*Math.sin(time*42),y],[-19,y+8]],'#ff5722')
-        path([[-19,y-5],[-49,y],[-19,y+5]],gold)
-      }
-      if(tier(p)) {
-        for(let j=0;j<9;j++) {
-          const x = -24-(j*17+time*90)%43
-          const dy = y+side*(j*9%25)
-          path([[x,dy],[x-10,dy+side*4]],j%2?cream:tier(p)>1?'#ff5018':gold,3)
-        }
-      }
-      for(const x of [-22,10]) {
-        rect(x,y*1.48-5,15,10,ink,2)
-        rect(x+4,y*1.48-4,3,8,'#58606b')
-      }
-    }
-    rect(-23,-14,46,28,color,3)
-    rect(20,-13,6,26,cream,2)
-    rect(-25,-12,12,24,'#bd7841',2)
-    for(let i=0;i<3;i++) oval(-20,-7+i*7,5,2,'#99c9bf',1)
-    crab(color)
-    rect(-16,-7,12,14,cream,1)
-    label(p.id+1,-10,1,12,ink)
-  })
-  c.globalAlpha = 1
-  if(!p.id) {
-    path([[p.x-12,p.y-46],[p.x+12,p.y-46],[p.x,p.y-28]],ink)
-    path([[p.x-8,p.y-44],[p.x+8,p.y-44],[p.x,p.y-32]],gold)
+
+export function racers(c, game) {
+  for (const box of game.boxes) {
+    if (box.cooldown) continue;
+    c.save();
+    c.translate(box.x, box.y);
+    c.rotate(0.78 + 0.1 * Math.sin(game.elapsed * 4));
+    rect(c, -11, -11, 22, 22, p.ink);
+    rect(c, -9, -9, 18, 18, p.gold);
+    c.restore();
+    label(c, "?", box.x, box.y, 18, p.ink);
   }
-}
-export function icon(type,x,y) {
-  local(x,y,0,()=>{
-    if(type===types[0]) {
-      oval(0,0,17,17,'#6dc9cc77',2)
-      for(let i=-10;i<=10;i+=5) {
-        path([[i,-12],[i,12]],cream,2)
-        path([[-12,i],[12,i]],cream,2)
-      }
-    } else if(type===types[1]) {
-      for(let i=0;i<10;i++) local(0,0,i*.628,()=>path([[9,-4],[20,0],[9,4]],gold))
-      oval(0,0,13,13,gold,2)
-      oval(5,-4,4,4,ink)
-      oval(9,6,5,3,'#ef5337')
-    } else if(type===types[2]) {
-      rect(-10,-15,20,30,'#15c4bb',2)
-      rect(-10,-16,20,4,cream)
-      label('⚡',0,3,18,gold)
-    } else if(type===types[3]) {
-      for(let i=-2;i<=2;i++) path([[i*4,3],[i*7,14],[i*9,10]],'#ef83ff',4)
-      oval(0,-4,14,14,'#dc68ef',2)
-      for(const i of [-5,5]) oval(i,-3,3,4,ink)
-    }
-  })
-}
-export function actors(g) {
-  for(const b of g.boxes) {
-    if(b.wait>0) continue
-    oval(b.x,b.y+10,15,7,'#10152777')
-    local(b.x,b.y-4+3*Math.sin(g.time*5+b.x),-.13,()=>{
-      rect(-13,-13,26,26,gold,3)
-      rect(-11,8,22,4,'#ee8420')
-      path([[-10,-6],[-4,0],[-10,6]],'white')
-      rect(-7,-1,15,2,'white')
-      for(const x of [-3,1]) rect(x,-6,2,12,'white')
-      oval(7,0,4,5,'white')
-      oval(8,-1,1,1,ink)
-    })
-  }
-  for(const o of g.objects) {
-    oval(o.x,o.y+6,18,8,'#10152388')
-    if(o.net) {
-      c.setLineDash([6,4])
-      c.beginPath()
-      c.arc(o.x,o.y,27,0,Math.PI*2)
-      c.strokeStyle = gold
-      c.lineWidth = 3
-      c.stroke()
-      c.setLineDash([])
-    }
-    icon(types[o.net?0:1],o.x,o.y-(o.net?0:22*Math.abs(Math.sin(o.life*9))))
-  }
-  for(const p of g.cars) {
-    if(p.link) path([p,[(p.x+p.target.x)/2,p.y+30],p.target],'#ef83ff',7)
-    for(const y of [-13,13]) {
-      path(p.trail.map(q=>[q.x-y*Math.sin(q.a),q.y+y*Math.cos(q.a)]),'#101523a6',5)
+  for (const k of game.karts) {
+    for (const m of k.trail) {
+      c.save();
+      c.translate(m.x, m.y);
+      c.rotate(m.angle);
+      c.globalAlpha = m.life;
+      for (const y of [-13, 13]) rect(c, -14, y, 6, 4, p.ink);
+      c.restore();
     }
   }
-  for(const p of [...g.cars].reverse()) kart(p,g.time)
+  for (const e of game.effects) icon(c, e.type, e.x, e.y);
+  for (const k of game.karts.slice().reverse()) kart(c, k, game.elapsed);
 }

@@ -1,72 +1,76 @@
-import {clamp,tau} from './config.js'
-import {point,locate,advance,N} from './track.js'
+import { clamp, tau, CAR_NAMES, CAR_COLORS } from "./config.js";
+import { point, locate, advance, points, ROAD_WIDTH } from "./track.js";
 
-export function racer(id) {
-  const progress = -7-10*Math.floor(id/2)
-  const lane = id%2 ? -25 : 25
-  const pos = point(progress,lane)
-  return {...pos,progress,id,lane,heading:pos.a,speed:0,charge:0,
-    boost:0,spin:0,guard:0,slow:0,roll:0,item:null,trail:[],link:0}
+export const finish = points.length * 3;
+
+export function createKart(id) {
+  const progress = -4 - Math.floor(id / 2) * 13;
+  return {
+    ...point(progress, id % 2 ? 23 : -23),
+    id, progress, name: CAR_NAMES[id], color: CAR_COLORS[id],
+    speed: 0, lap: 1, charge: 0, boost: 0, spin: 0, immune: 0,
+    roll: 0, item: null, trail: [], time: null, drifting: false
+  };
 }
-export function hit(c) {
-  if(c.guard || c.spin || c.finish) return false
-  c.spin = .9
-  c.speed *= .2
-  c.boost = 0
-  c.charge = 0
-  c.origin = c.a
-  return true
+
+export function hit(k, sound) {
+  if (k.immune || k.time !== null) return;
+  k.spin = 0.75;
+  k.immune = 2;
+  k.speed *= 0.28;
+  k.boost = 0;
+  k.charge = 0;
+  sound("hit");
 }
-export function timers(c,dt) {
-  for(const k of ['guard','boost','slow','link']) c[k] = Math.max(0,c[k]-dt)
-  if(!c.spin) return false
-  c.spin = Math.max(0,c.spin-dt)
-  if(c.spin<1e-8) {
-    c.spin = 0
-    c.guard = 2
-  }
-  c.a = c.origin+tau*(1-c.spin/.9)
-  return true
+
+export function spinAngle(k) {
+  return k.spin ? tau * (1 - k.spin / 0.75) : 0;
 }
-export const tier = c => c.charge>=1.2 ? 2 : Number(c.charge>=.5)
-export function drive(c,key,dt,sound=()=>{}) {
-  const surface = locate(c)
-  const drift = key.drift && c.speed>90
-  if(drift) {
-    c.charge += dt
-    c.trail.push({x:c.x,y:c.y,a:c.a})
+
+export function drive(k, input, dt, sound) {
+  if (k.time !== null) return;
+  const before = locate(k.x, k.y, true);
+  k.immune = Math.max(0, k.immune - dt);
+  k.boost = Math.max(0, k.boost - dt);
+  const spinning = k.spin > 0;
+  k.spin = Math.max(0, k.spin - dt);
+  k.drifting = !spinning && input.drift && k.speed > 80;
+  if (k.drifting) {
+    k.charge = Math.min(2, k.charge + dt * Math.abs(input.turn));
   } else {
-    if(tier(c)) {
-      c.boost = tier(c)===2 ? 1.55 : .8
-      sound('boost')
+    if (k.charge >= 0.42) {
+      k.boost = k.charge >= 1 ? 1.25 : 0.62;
+      sound("boost");
     }
-    c.charge = 0
-    c.trail.shift()
+    k.charge = 0;
   }
-  if(c.trail.length>70) c.trail.shift()
-  const ice = surface.ice && !c.boost
-  const limit = c.boost ? 438 : ice ? 124 : surface.gap>50 ? 110 : 277
-  const target = key.brake ? -108 : key.gas || c.boost ? limit*(c.slow?.56:1) : 0
-  c.speed += (target-c.speed)*Math.min(1,dt*(key.brake?3:ice?4:1.65))
-  c.a += key.turn*dt*(drift?3.65:2.96)*clamp(c.speed/85,-1,1)
-  const slip = c.a-c.heading
-  c.heading += Math.atan2(Math.sin(slip),Math.cos(slip))*Math.min(1,dt*(ice?2:drift?5:15))
-  c.x += Math.cos(c.heading)*dt*c.speed
-  c.y += Math.sin(c.heading)*dt*c.speed
-  const s = locate(c)
-  if(s.gap>57) {
-    const nx = (c.x-s.center.x)/s.gap
-    const ny = (c.y-s.center.y)/s.gap
-    c.x = s.center.x+nx*51
-    c.y = s.center.y+ny*51
-    c.speed *= .56
-    const normal = Math.atan2(ny,nx)
-    c.heading = normal+Math.PI/2+.22*Math.sign(Math.sin(c.heading-normal))
-    if(Math.sin(c.a-normal)<0) c.heading = normal-Math.PI/2-.22
+  const off = before.distance > ROAD_WIDTH / 2;
+  const grip = before.onBridge ? 0.71 : 1;
+  const limit = (k.boost ? 340 : 225) * (input.pace ?? 1) * (off ? 0.42 : before.onBridge ? 0.84 : 1);
+  const power = spinning ? 0 : input.gas;
+  const acceleration = power < 0 ? -325 : k.boost ? 460 : power * 176;
+  k.speed += acceleration * dt;
+  if (!power && !k.boost) k.speed -= clamp(k.speed, -85 * dt, 85 * dt);
+  if (k.speed > limit) k.speed = Math.max(limit, k.speed - 520 * dt);
+  k.speed = Math.max(-70, k.speed);
+  if (!spinning) {
+    k.angle += input.turn * grip * (k.drifting ? 4 : 2.85) * clamp(k.speed / 65, -1, 1) * dt;
   }
-  advance(c,s.index)
-}
-export function finish(c,time) {
-  if(c.progress>=3*N && !c.finish) c.finish = time
-  return Boolean(c.finish)
+  const heading = k.angle - (k.drifting ? input.turn * 0.28 : 0);
+  k.x += Math.cos(heading) * k.speed * dt;
+  k.y += Math.sin(heading) * k.speed * dt;
+  const next = locate(k.x, k.y, true);
+  if (next.distance > 65) {
+    const scale = 63 / next.distance;
+    k.x = next.x + (k.x - next.x) * scale;
+    k.y = next.y + (k.y - next.y) * scale;
+    k.speed *= 0.58;
+    k.angle = next.angle;
+    sound("bump");
+  }
+  k.progress += advance(before.i, next.i);
+  k.lap = clamp(1 + Math.floor(k.progress / points.length), 1, 3);
+  for (const mark of k.trail) mark.life -= dt;
+  k.trail = k.trail.filter(mark => mark.life > 0);
+  if (k.drifting) k.trail.push({ x: k.x, y: k.y, angle: heading, life: 0.48 });
 }

@@ -1,28 +1,45 @@
-let ctx
-let mute = false
+let context;
+let master;
+export let muted = false;
+
 export function unlock() {
-  ctx ??= new AudioContext()
-  if(ctx.state==='suspended') ctx.resume()
-}
-export function toggle() {
-  mute = !mute
-}
-export function sound(event) {
-  if(!ctx || mute) return
-  const notes = {
-    pickup:[659,988],boost:[180,360,720],hit:[147,73],
-    count:[440],go:[880],finish:[523,659,784,1047]
+  if (!window.AudioContext) return;
+  if (!context) {
+    context = new AudioContext();
+    master = context.createGain();
+    master.connect(context.destination);
   }
-  notes[event].forEach((hz,i)=>{
-    const at = ctx.currentTime+i*.105
-    const tone = ctx.createOscillator()
-    const gain = ctx.createGain()
-    tone.type = 'triangle'
-    tone.frequency.value = hz
-    gain.gain.setValueAtTime(.19,at)
-    gain.gain.exponentialRampToValueAtTime(.001,at+.25)
-    tone.connect(gain).connect(ctx.destination)
-    tone.start(at)
-    tone.stop(at+.26)
-  })
+  if (context.state === "suspended") context.resume();
+}
+
+export function toggleMute() {
+  muted = !muted;
+  if (master) master.gain.value = muted ? 0 : 1;
+}
+
+const tones = {
+  count: [440, 440, 0.12],
+  go: [660, 1320, 0.4],
+  pickup: [550, 1300, 0.18],
+  boost: [95, 820, 0.42],
+  hit: [360, 42, 0.38],
+  bump: [90, 34, 0.1],
+  fire: [700, 185, 0.2],
+  finish: [392, 1568, 0.85]
+};
+
+export function sound(name) {
+  if (!context || muted) return;
+  const [from, to, duration] = tones[name];
+  const now = context.currentTime;
+  const wave = context.createOscillator();
+  const envelope = context.createGain();
+  wave.type = name === "hit" ? "sawtooth" : "triangle";
+  wave.frequency.setValueAtTime(from, now);
+  wave.frequency.exponentialRampToValueAtTime(to, now + duration);
+  envelope.gain.setValueAtTime(0.13, now);
+  envelope.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  wave.connect(envelope).connect(master);
+  wave.start(now);
+  wave.stop(now + duration);
 }

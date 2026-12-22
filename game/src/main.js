@@ -1,75 +1,108 @@
-import {randomizer} from './config.js'
-import {racer,drive,timers,finish} from './physics.js'
-import {pilot} from './ai.js'
-import {items,boxes} from './items.js'
-import {scenery} from './render.js'
-import {actors} from './karts.js'
-import {hud} from './hud.js'
-import {stage} from './shots.js'
-import {controls} from './input.js'
-import * as audio from './audio.js'
+import { randomizer } from "./config.js";
+import { createKart, drive, finish } from "./physics.js";
+import { pilot } from "./ai.js";
+import { inventory, makeBoxes, updateItems } from "./items.js";
+import { keyboard } from "./input.js";
+import { sound, toggleMute, unlock } from "./audio.js";
+import { scenery } from "./render.js";
+import { racers } from "./karts.js";
+import { hud } from "./hud.js";
+import { stageShot } from "./shots.js";
 
-function race(mode) {
-  const cars = Array.from({length:6},(_,i)=>racer(i))
+const canvas = document.getElementById("game");
+const context = canvas.getContext("2d");
+const background = scenery();
+
+function newRace(phase) {
+  const karts = Array.from({ length: 6 }, (_, i) => createKart(i));
   return {
-    mode,cars,order:cars.slice(),time:-3,boxes:boxes(),objects:[],
-    random:randomizer(),sound:audio.sound
+    phase, karts, sound,
+    order: [...karts],
+    random: randomizer(808),
+    boxes: makeBoxes(),
+    effects: [],
+    elapsed: 0,
+    count: 3,
+    use: false,
+    frozen: false
+  };
+}
+
+let game = newRace("menu");
+stageShot(game, new URLSearchParams(location.search).get("shot"));
+
+function action(command) {
+  if (command === "mute") toggleMute();
+  if (command === "use" && game.phase === "race") game.use = true;
+  const ready = game.frozen || game.phase === "menu" || game.phase === "finish";
+  if (command === "reset" || (command === "start" && ready)) {
+    game = newRace("countdown");
+    sound("count");
   }
 }
-let g = race('title')
-const read = controls(()=>{
-  if(g.mode==='race') return
-  g = race('race')
-  audio.sound('count')
-},audio)
-function rank() {
-  g.order.sort((a,b)=>{
-    if(a.finish || b.finish) return (a.finish??Infinity)-(b.finish??Infinity)
-    return b.progress-a.progress
-  })
+
+const controls = keyboard(action, unlock);
+
+function compareKarts(a, b) {
+  if (a.time !== null && b.time !== null) return a.time - b.time;
+  if (a.time !== null) return -1;
+  if (b.time !== null) return 1;
+  return b.progress - a.progress;
 }
-function tick(dt) {
-  if(g.mode!=='race') return
-  const before = Math.floor(g.time)
-  g.time += dt
-  if(before<0 && Math.floor(g.time)!==before) audio.sound(g.time>=0?'go':'count')
-  if(g.time<0) return
-  const key = read()
-  for(const car of g.cars) {
-    if(car.finish || timers(car,dt)) continue
-    if(car.id) pilot(car,g.cars[0],dt)
-    else drive(car,key,dt,audio.sound)
-    if(finish(car,g.time)) {
-      car.speed = 0
-      if(!car.id) {
-        g.mode = 'finish'
-        audio.sound('finish')
-      }
+
+function update(dt) {
+  if (game.frozen || game.phase === "menu" || game.phase === "finish") return;
+  if (game.phase === "countdown") {
+    const previous = Math.ceil(game.count);
+    game.count = Math.max(0, game.count - dt);
+    if (!game.count) {
+      game.phase = "race";
+      sound("go");
+    } else if (Math.ceil(game.count) !== previous) {
+      sound("count");
+    }
+    return;
+  }
+  game.elapsed += dt;
+  const player = game.karts[0];
+  for (const k of game.karts) {
+    if (k.time !== null) continue;
+    const input = k.id ? pilot(k, player, game.random, dt) : controls();
+    inventory(game, k, k.id ? input.use : game.use, dt);
+    const previous = k.progress;
+    drive(k, input, dt, sound);
+    if (k.progress >= finish) {
+      k.time = game.elapsed - dt * (k.progress - finish) / (k.progress - previous);
+      k.speed = 0;
+      k.boost = 0;
+      k.drifting = false;
+      k.trail = [];
     }
   }
-  rank()
-  items(g,dt,key.fire)
-}
-function paint() {
-  scenery()
-  actors(g)
-  hud(g)
-}
-let last = performance.now()
-function frame(now) {
-  let dt = Math.min(.1,(now-last)/1000)
-  last = now
-  while(dt>0) {
-    const step = Math.min(dt,1/90)
-    tick(step)
-    dt -= step
+  game.use = false;
+  updateItems(game, dt);
+  game.order.sort(compareKarts);
+  if (player.time !== null) {
+    game.phase = "finish";
+    sound("finish");
   }
-  paint()
-  requestAnimationFrame(frame)
 }
-const shot = new URLSearchParams(location.search).get('shot')
-if(shot) {
-  stage(g,shot)
-  rank()
-  paint()
-} else requestAnimationFrame(frame)
+
+const step = 1 / 120;
+let last = performance.now();
+let remainder = 0;
+
+function frame(now) {
+  remainder += Math.min(0.1, (now - last) / 1000);
+  last = now;
+  while (remainder >= step) {
+    update(step);
+    remainder -= step;
+  }
+  context.drawImage(background, 0, 0);
+  racers(context, game);
+  hud(context, game);
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);

@@ -1,19 +1,21 @@
-import {road,point,wrap} from './track.js'
-import {clamp} from './config.js'
+import { clamp } from "./config.js";
+import { locate, point } from "./track.js";
 
-export function pilot(c,player,dt) {
-  const p = road[wrap(Math.floor(c.progress))]
-  const bend = point(c.progress+12).a-p.a
-  const pace = 210+c.id*4-52*(1-Math.cos(bend))
-  const rubber = clamp((player.progress-c.progress)*.15,-32,20)
-  const target = c.boost ? 345 : (pace+rubber)*(c.slow?.57:1)
-  c.speed += (target-c.speed)*dt*2
-  c.progress += dt*c.speed/p.step
-  const lane = c.lane*.8+12*Math.sin(c.progress*.038+c.id)
-  const q = point(Math.floor(c.progress),lane)
-  const next = point(Math.floor(c.progress)+1,lane)
-  const t = c.progress%1+Number(c.progress%1<0)
-  c.x = q.x+(next.x-q.x)*t
-  c.y = q.y+(next.y-q.y)*t
-  c.a = q.a
+export function pilot(k, player, random, dt) {
+  const here = locate(k.x, k.y);
+  const lane = (k.id - 3) * 11 + 4 * Math.sin(k.progress / 37);
+  const target = point(here.i + 12, lane);
+  const ahead = point(here.i + 24);
+  const delta = Math.atan2(target.y - k.y, target.x - k.x) - k.angle;
+  const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+  const bend = Math.acos(clamp(Math.cos(ahead.angle - here.angle), -1, 1));
+  const catchup = clamp((player.progress - k.progress) / 650, -0.12, 0.13);
+  const pace = 0.88 + k.id * 0.016 + catchup - Math.min(0.32, bend * 0.26);
+  return {
+    gas: 1,
+    pace,
+    turn: clamp(turn * 3, -1, 1),
+    drift: false,
+    use: Boolean(k.item) && random() < dt * 0.65
+  };
 }

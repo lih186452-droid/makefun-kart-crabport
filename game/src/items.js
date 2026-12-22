@@ -1,68 +1,70 @@
-import {point,wrap} from './track.js'
-import {distance} from './config.js'
-import {hit} from './physics.js'
+import { distance } from "./config.js";
+import { point } from "./track.js";
+import { hit } from "./physics.js";
 
-export const types = ['FISHING NET','PUFFER','SODA','OCTOPUS']
-export function drawItem(rank,r) {
-  const chance = rank>=4 ? .4 : .09
-  return r<chance ? types[3] : types[Math.floor((r-chance)*3/(1-chance))]
+export const items = ["FISHING NET", "PUFFER", "SODA", "OCTOPUS"];
+
+export function makeBoxes() {
+  return [68, 245, 420, 615].flatMap(i =>
+    [-32, 0, 32].map(lane => ({ ...point(i, lane), cooldown: 0 }))
+  );
 }
-export function boxes() {
-  return [98,385,645].flatMap(i=>[-32,0,32].map(lane=>({...point(i,lane),wait:0})))
+
+export function inventory(game, k, use, dt) {
+  if (k.time !== null) return;
+  if (k.roll) {
+    k.roll = Math.max(0, k.roll - dt);
+    if (!k.roll) {
+      const rank = game.order.indexOf(k);
+      const odds = 0.02 + rank * rank * 0.014;
+      k.item = game.random() < odds ? items[3] : items[Math.floor(game.random() * 3)];
+    }
+  } else if (!k.item) {
+    const box = game.boxes.find(b => !b.cooldown && distance(k, b) < 23);
+    if (box) {
+      box.cooldown = 3;
+      k.roll = 0.85;
+      if (!k.id) game.sound("pickup");
+    }
+  } else if (use && !k.spin) {
+    const type = k.item;
+    k.item = null;
+    game.sound(type === items[2] ? "boost" : "fire");
+    if (type === items[2]) {
+      k.boost = 1.65;
+      return;
+    }
+    const target = game.order.find(other => other !== k && other.time === null);
+    const offset = type === items[1] ? -25 : 22;
+    game.effects.push({
+      type, owner: k, target, angle: k.angle,
+      x: k.x + Math.cos(k.angle) * offset,
+      y: k.y + Math.sin(k.angle) * offset,
+      life: type === items[1] ? 10 : type === items[0] ? 0.85 : 4
+    });
+  }
 }
-function use(g,c) {
-  const ahead = g.order.filter(p=>!p.finish && p.progress>c.progress).pop()
-  switch(c.item) {
-    case types[0]:
-      g.objects.push({...point(c.progress-5),owner:c,life:7,net:true,x:c.x-38*Math.cos(c.a),y:c.y-38*Math.sin(c.a)})
-      break
-    case types[1]:
-      g.objects.push({x:c.x,y:c.y,owner:c,life:2,index:c.progress,a:c.a})
-      break
-    case types[3]:
-      if(ahead) {
-        c.target = ahead
-        c.link = .8
-        if(!ahead.guard) ahead.slow = 1.45
+
+export function updateItems(game, dt) {
+  for (const box of game.boxes) box.cooldown = Math.max(0, box.cooldown - dt);
+  for (const effect of game.effects) {
+    effect.life -= dt;
+    const octopus = effect.type === items[3];
+    if (octopus && effect.target) {
+      effect.angle = Math.atan2(effect.target.y - effect.y, effect.target.x - effect.x);
+    }
+    const speed = effect.type === items[1] ? 0 : 485;
+    effect.x += Math.cos(effect.angle) * speed * dt;
+    effect.y += Math.sin(effect.angle) * speed * dt;
+    for (const k of game.karts) {
+      if (k === effect.owner || k.immune || k.time !== null) continue;
+      if (octopus && k !== effect.target) continue;
+      if (distance(k, effect) < 28) {
+        hit(k, game.sound);
+        effect.life = 0;
+        break;
       }
-      c.boost = 1.45
-      break
-    default:
-      c.boost = 1.1
-  }
-  if(c.boost) g.sound('boost')
-  c.item = null
-}
-export function items(g,dt,fire) {
-  for(const b of g.boxes) b.wait -= dt
-  for(const c of g.cars) {
-    if(c.spin || c.finish) continue
-    if(!c.item) {
-      const b = g.boxes.find(b=>b.wait<=0 && distance(b,c)<28)
-      if(b) {
-        b.wait = 2
-        c.item = drawItem(g.order.indexOf(c)+1,g.random())
-        c.roll = .65
-        if(!c.id) g.sound('pickup')
-      }
-    }
-    c.roll = Math.max(0,c.roll-dt)
-    if(c.item && !c.roll && (c.id ? g.random()<dt*.43 : fire)) use(g,c)
-  }
-  for(const o of g.objects) {
-    o.life -= dt
-    if(!o.net) {
-      const goal = point(o.index+9)
-      o.a = Math.atan2(goal.y-o.y,goal.x-o.x)
-      o.x += Math.cos(o.a)*dt*393
-      o.y += Math.sin(o.a)*dt*393
-      if(distance(goal,o)<32) o.index = wrap(o.index+5)
-    }
-    const victim = g.cars.find(c=>c!==o.owner && distance(o,c)<33 && hit(c))
-    if(victim) {
-      g.sound('hit')
-      o.life = 0
     }
   }
-  g.objects = g.objects.filter(o=>o.life>0)
+  game.effects = game.effects.filter(effect => effect.life > 0);
 }

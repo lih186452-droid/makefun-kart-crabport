@@ -1,38 +1,54 @@
-import {point,N,bridge} from './track.js'
-import {types} from './items.js'
+import { point, points, bridgePoint, bridgeProgress, wrap } from "./track.js";
+import { finish } from "./physics.js";
+import { items } from "./items.js";
 
-export function stage(g,name) {
-  const p = g.cars[0]
-  g.mode = 'race'
-  g.time = 0
-  if(name==='grid') return
-  g.time = 38.47
-  const positions = name==='shortcut'?[192,204,181,144,107,86]:[184,196,210,171,130,100]
-  g.cars.forEach((car,i)=>{
-    car.progress = N+positions[i]
-    Object.assign(car,point(car.progress,[19,-20,14,-17,10,-14][i]))
-    car.speed = 239
-  })
-  if(name==='hero') {
-    p.a += .59
-    p.charge = 1.34
-    p.item = types[3]
-    for(let i=154;i<=184;i++) p.trail.push(point(i,19))
-    g.objects.push({...point(199,31),net:true,life:3})
+export function stageShot(game, shot) {
+  if (!["hero", "grid", "shortcut", "finish"].includes(shot)) return;
+  game.frozen = true;
+  game.phase = "countdown";
+  if (shot === "grid") return;
+  game.phase = "race";
+  game.elapsed = 24.85;
+  game.count = 0;
+  const player = game.karts[0];
+  const shortcut = shot === "shortcut";
+  const positions = shortcut ? [192, 213, 178, 161, 134, 105] : [369, 396, 360, 345, 321, 288];
+  game.karts.forEach((k, i) => {
+    k.progress = points.length + positions[i];
+    Object.assign(k, point(k.progress, i % 2 ? 23 : -19));
+    k.speed = 208;
+    k.lap = 2;
+  });
+  player.item = items[0];
+  player.boost = 0.8;
+  player.speed = 304;
+  if (shortcut) {
+    Object.assign(player, bridgePoint(0.52));
+    player.progress = points.length + bridgeProgress(0.52);
+  } else {
+    player.drifting = true;
+    player.charge = 1.1;
+    player.angle += 0.32;
+    for (let i = 1; i < 30; i++) {
+      player.trail.push({ ...point(player.progress - i * 0.6, -19), life: (30 - i) / 60 });
+    }
+    game.effects.push({ ...point(332, 15), type: items[1] });
+    game.effects.push({ ...point(384, -6), type: items[3] });
   }
-  if(name==='shortcut') {
-    Object.assign(p,bridge(.54))
-    p.boost = 1
-    p.speed = 428
-    p.item = types[2]
+  if (shot === "finish") {
+    game.phase = "finish";
+    game.elapsed = 50.32;
+    game.effects = [];
+    game.karts.forEach((k, i) => {
+      k.progress = finish;
+      k.lap = 3;
+      k.time = game.elapsed + i * 1.23;
+      k.speed = 0;
+      k.boost = 0;
+      k.drifting = false;
+      k.trail = [];
+      Object.assign(k, point(wrap(finish + 5 + Math.floor(i / 2) * 14), i % 2 ? 23 : -23));
+    });
   }
-  if(name==='finish') {
-    g.mode = 'finish'
-    g.cars.forEach((car,i)=>{
-      car.progress = N*3
-      car.finish = 71.26+i*1.34
-    })
-    g.time = p.finish
-    p.speed = 0
-  }
+  game.order.sort((a, b) => b.progress - a.progress);
 }

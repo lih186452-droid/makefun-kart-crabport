@@ -1,29 +1,21 @@
-export function controls(start,audio) {
-  const held = new Set()
-  let fire = false
-  function begin() {
-    audio.unlock()
-    start()
-  }
-  window.addEventListener('pointerdown',begin)
-  window.addEventListener('blur',()=>held.clear())
-  window.addEventListener('keydown',e=>{
-    if(e.repeat) return
-    audio.unlock()
-    held.add(e.code)
-    if(e.code==='Enter') begin()
-    if(e.code==='KeyE') fire = true
-    if(e.code==='KeyM') audio.toggle()
-  })
-  window.addEventListener('keyup',e=>held.delete(e.code))
-  const down = (...codes)=>codes.some(k=>held.has(k))
-  return ()=>{
-    const turn = Number(down('ArrowRight','KeyD'))-Number(down('ArrowLeft','KeyA'))
-    const key = {
-      turn,fire,gas:down('ArrowUp','KeyW'),brake:down('ArrowDown','KeyS'),
-      drift:down('Space','ShiftLeft','ShiftRight')
-    }
-    fire = false
-    return key
-  }
+export function keyboard(action, unlock) {
+  const held = new Set();
+  const commands = { Enter: "start", KeyM: "mute", KeyR: "reset", KeyE: "use" };
+  window.addEventListener("keydown", event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const code = event.code;
+    if (code.startsWith("Arrow") || code === "Space") event.preventDefault();
+    if (event.repeat) return;
+    unlock();
+    held.add(code);
+    if (commands[code]) action(commands[code]);
+  });
+  window.addEventListener("keyup", event => held.delete(event.code));
+  window.addEventListener("blur", () => held.clear());
+  const down = (a, b) => held.has(a) || held.has(b);
+  return () => ({
+    gas: down("KeyW", "ArrowUp") - down("KeyS", "ArrowDown"),
+    turn: down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft"),
+    drift: down("ShiftLeft", "ShiftRight") || held.has("Space")
+  });
 }

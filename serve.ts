@@ -1,19 +1,20 @@
-import {createServer} from 'node:http'
-import {readFile} from 'node:fs/promises'
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { resolve, sep } from "node:path";
 
-createServer(async (req,res)=>{
-  const url = new URL(req.url || '/', 'http://localhost')
-  const file = url.pathname==='/' ? '/index.html' : url.pathname
-  if(!/^\/(index\.html|src\/[a-z]+\.js)$/.test(file)) {
-    res.writeHead(404).end()
-    return
-  }
+const root = resolve("game");
+createServer(async (request, response) => {
   try {
-    const data = await readFile('game'+file)
-    const mime = file.endsWith('.js') ? 'text/javascript' : 'text/html'
-    res.writeHead(200,{'Content-Type':mime+'; charset=utf-8'})
-    res.end(data)
+    const url = new URL(request.url || "/", "http://localhost");
+    const path = decodeURIComponent(url.pathname);
+    const file = resolve(root, path === "/" ? "index.html" : "." + path);
+    if (!file.startsWith(root + sep)) throw new Error("Invalid path");
+    const data = await readFile(file);
+    const mime = file.endsWith(".js") ? "text/javascript" : "text/html";
+    response.writeHead(200, { "Content-Type": mime + "; charset=utf-8" });
+    response.end(data);
   } catch {
-    res.writeHead(404).end()
+    response.writeHead(404);
+    response.end("Not found");
   }
-}).listen(8080,'127.0.0.1',()=>console.log('http://127.0.0.1:8080'))
+}).listen(8080, () => console.log("http://localhost:8080"));
