@@ -1,48 +1,112 @@
-import {readFileSync} from 'node:fs'
-import vm from 'node:vm'
-const ctx=vm.createContext({console,performance,URLSearchParams,location:{search:''},requestAnimationFrame(){},document:{querySelector:()=>({})},AudioContext:class{resume(){}}})
-const run=code=>vm.runInContext(code,ctx)
-for(const name of ['config','track','physics','items','ai','input','main'])run(readFileSync('game/src/'+name+'.js','utf8'))
-let pass=0,fail=0
-function check(name,code){
- try{if(!run(code))throw Error('false');pass++;console.log('PASS',name)}
- catch(e){fail++;console.error('FAIL',name,e.message)}
+import assert from 'node:assert/strict'
+import {distance,tau} from './game/src/config.js'
+import {count,road,point,entry,exit,advance,locate} from './game/src/track.js'
+import {kart,tier,drive,hit,rotation} from './game/src/physics.js'
+import {race,step,octopusChance} from './game/src/items.js'
+import {arrange} from './game/src/shots.js'
+import {scene} from './game/src/render.js'
+import {hud} from './game/src/hud.js'
+
+function test(name,run){
+  try{
+    run()
+    console.log('PASS',name)
+  }catch(error){
+    console.error('FAIL',name,error)
+    process.exitCode = 1
+  }
 }
-run('let audio;function beep(){};Math.random=()=>.5')
-check('closed spline','distance(spline(0),spline(18))===0&&distance(road[0],road.at(-1))<4')
-check('forward and reverse seam','progress(N-2,2)===N+2&&progress(2,N-2)===-2&&lap(N)===2&&lap(-1)===1')
-check('drift levels','[.49,.5,1.19,1.2].map(tier).join()==="0,1,1,2"')
-check('drift release','let p=cars[0];p.v=180;for(let i=0;i<130;i++)drive(p,.01,1,1,true);drive(p,.01,1,0,false);p.boost>.9&&p.v>300')
-check('ice','Object.assign(p,{x:655,y:266,boost:0});drive(p,.01,1,0,false);let v=p.v;p.boost=1;drive(p,.01,1,0,false);v===92&&p.v===343')
-check('octopus catchup','[1,6].map(n=>Array.from({length:100},(_,i)=>drawItem(n,i/100)).filter(x=>x===3).length).join()==="8,40"')
-check('single spin and immunity','reset();p=cars[0];hit(p);p.spin=.45;hit(p);let half=rotation(p);p.spin=.0001;let full=rotation(p);phase="race";time=1;tick(.01);hit(p);half===PI&&abs(full-T)<.001&&!p.spin&&p.safe===2')
-check('menu enter countdown drive','reset();onkeydown({code:"Enter"});let counting=phase==="count";for(let i=0;i<301;i++)tick(.01);onkeydown({code:"ArrowUp"});for(let i=0;i<250;i++)tick(.01);counting&&phase==="race"&&cars[0].s>0')
-check('AI finishes','for(let i=0;i<9500&&phase!=="finish";i++)tick(.01);console.log(time,cars.map(k=>Math.round(k.s/N*100)));phase==="finish"')
-check('player wins','reset();phase="race";cars[0].s=N*3-1;Object.assign(cars[0],point(1));tick(.01);phase==="finish"&&rank()[0].id===0')
-// Exercise every script in HTML order even on hosts without a display.
-const noop=()=>{}
-const surface=new Proxy({},{get:(obj,key)=>obj[key]??noop})
-const canvas={cloneNode:()=>canvas,getContext:()=>surface}
-class AudioStub {
- resume(){}
- createOscillator(){return {frequency:{},connect:noop,start:noop,stop:noop}}
- createGain(){return {gain:{exponentialRampToValueAtTime:noop},connect:noop}}
-}
-let nextFrame
-const page=vm.createContext({performance:{now:()=>0},URLSearchParams,location:{search:''},
- document:{querySelector:()=>canvas},AudioContext:AudioStub,requestAnimationFrame:f=>nextFrame=f})
-for(const file of readFileSync('game/index.html','utf8').match(/src\/\w+\.js/g))
- vm.runInContext(readFileSync('game/'+file,'utf8'),page)
-nextFrame(0)
-page.onkeydown({code:'Enter'})
-for(let i=1;i<=390;i++){
- if(i===185)page.onkeydown({code:'KeyW'})
- if(i===278)page.onkeydown({code:'KeyD'})
- if(i===296)page.onkeyup({code:'KeyD'})
- nextFrame(i*1000/60)
-}
-console.log(vm.runInContext("[phase,time,cars[0].s]",page))
-ctx.smoke=vm.runInContext("phase==='race'&&time>3&&cars[0].s>0",page)
-check('full scripts with mock canvas and audio','smoke')
-console.log(pass,'PASS',fail,'FAIL')
-process.exitCode=fail?1:0
+const dt = 1/60
+const gas = {power:1,steer:0}
+test('closed spline',()=>{
+  assert(count>=600 && count<=900)
+  assert.deepEqual(point(0),point(count))
+  road.forEach((p,i)=>assert(distance(p,point(i+1))<10))
+})
+test('lap boundaries and reverse',()=>{
+  const c = kart(0)
+  for(let i=0;i<=3*count;i++){
+    assert.equal(advance(c,i%count),i===3*count)
+    assert.equal(c.lap,Math.min(3,1+Math.floor(i/count)))
+  }
+  advance(c,count-1)
+  assert.equal(c.progress,3*count-1)
+})
+test('ice shortcut on every lap',()=>{
+  const c = kart(0)
+  for(let lap=0;lap<3;lap++){
+    for(let i=0;i<=entry;i++) advance(c,i)
+    for(let x=750;x>=510;x-=6){
+      const previous = c.progress
+      advance(c,locate({x,y:280}).index)
+      assert(c.progress>=previous-2)
+    }
+    assert.equal(c.progress,lap*count+exit)
+    for(let i=exit;i<=count;i++) advance(c,i%count)
+    assert.equal(c.progress,(lap+1)*count)
+  }
+})
+test('two drift releases',()=>{
+  for(const [frames,level] of [[29,0],[30,1],[72,2]]){
+    const c = kart(0)
+    c.speed = 120
+    for(let i=0;i<frames;i++) drive(c,{...gas,drift:true},dt)
+    assert.equal(tier(c.charge),level)
+    drive(c,gas,dt)
+    assert.equal(c.boost,[0,.65,1.28][level])
+  }
+})
+test('ice traction and boost',()=>{
+  const cross = boost=>{
+    const c = Object.assign(kart(0),{x:690,y:280,dir:Math.PI,heading:Math.PI,speed:220,boost})
+    for(let i=0;i<15;i++) drive(c,gas,dt)
+    return c.speed
+  }
+  assert(cross(0)<120)
+  assert(cross(1)>350)
+})
+test('octopus comeback weighting',()=>{
+  for(let i=1;i<6;i++) assert(octopusChance(i)<octopusChance(i+1))
+})
+test('one spin and two seconds of immunity',()=>{
+  const c = kart(0)
+  assert(hit(c))
+  for(let i=0;i<54;i++){
+    assert(Math.abs(rotation(c)-tau*i/54)<1e-8)
+    drive(c,gas,dt)
+  }
+  assert(c.spin<1e-8)
+  assert(!hit(c))
+  for(let i=0;i<119;i++) drive(c,gas,dt)
+  assert(!hit(c))
+  drive(c,gas,dt)
+  assert(hit(c))
+})
+test('five AI finish three laps',()=>{
+  const g = race()
+  for(let i=0;i<7200;i++) step(g,{power:0,steer:0},dt)
+  for(const c of g.cars.slice(1)) assert(c.time>0 && c.progress>=count*3)
+})
+test('player finish locks time',()=>{
+  const g = race()
+  const c = g.cars[0]
+  Object.assign(c,point(-1),{progress:count*3-1,speed:200})
+  c.heading = c.dir
+  step(g,gas,dt)
+  step(g,gas,dt)
+  assert(c.time>0)
+  const time = c.time
+  step(g,gas,dt)
+  assert.equal(c.time,time)
+})
+test('render start and all staged races',()=>{
+  const ctx = new Proxy({},{get:(obj,key)=>obj[key]??(()=>{})})
+  globalThis.document = {createElement:()=>({getContext:()=>ctx})}
+  for(const shot of ['start','hero','grid','shortcut','finish']){
+    const g = race()
+    const state = shot==='start'?'start':arrange(g,shot)
+    if(shot==='hero') assert.equal(g.order[2].id,0)
+    scene(ctx,g,1)
+    hud(ctx,g,state)
+  }
+})

@@ -1,27 +1,50 @@
-const knots=[[465,684],[235,662],[108,530],[165,363],[115,205],[267,105],[453,144],[535,365],[643,449],[750,365],[821,133],[1025,104],[1166,220],[1090,389],[1170,550],[1018,661],[856,625],[686,591]]
+import {distance,clamp} from './config.js'
+const anchors = [
+ [650,658],[880,670],[1110,625],[1180,476],[1050,403],
+ [930,325],[1090,209],[980,107],[799,144],[750,280],
+ [736,445],[630,513],[531,438],[510,280],[450,133],
+ [243,118],[104,233],[192,343],[341,409],[160,526],
+ [244,657],[450,669]
+]
+export const count = anchors.length*36
+export const wrap = i=>(i%count+count)%count
 function spline(i){
- const j=Math.floor(i),u=i-j
- const [x,y]=[0,1].map(k=>{
- let [a,b,c,d]=[-1,0,1,2].map(h=>knots[(j+h+18)%18][k])
- return b+.5*u*(c-a+u*(2*a-5*b+4*c-d+u*(3*b-a-3*c+d)))})
- return {x,y}
+  const k = Math.floor(i/36)
+  const t = i/36-k
+  function axis(j){
+    const [a,b,c,d] = [-1,0,1,2].map(n=>anchors[(k+n+anchors.length)%anchors.length][j])
+    return b+t*.5*(c-a+t*(2*a-5*b+4*c-d+t*(3*b-a-3*c+d)))
+  }
+  return {x:axis(0),y:axis(1)}
 }
-const road=[]
-for(let i=0;i<18000;i++){
- let p=spline(i/1000)
- if(!road.length||distance(p,road.at(-1))>=3)road.push(p)
+export const road = Array.from({length:count},(_,i)=>spline(i))
+export function point(i,offset=0){
+  const n = wrap(Math.round(i))
+  const p = road[n]
+  const q = road[wrap(n+1)]
+  const dir = Math.atan2(q.y-p.y,q.x-p.x)
+  return {x:p.x-offset*Math.sin(dir),y:p.y+offset*Math.cos(dir),dir}
 }
-const N=road.length,mod=i=>(Math.round(i)%N+N)%N
-function point(i,l=0){
- let p=road[mod(i)],q=road[mod(i+2)],a=atan2(q.y-p.y,q.x-p.x)
- return {x:p.x-l*sin(a),y:p.y+l*cos(a),a}
+export const entry = 324
+export const exit = 468
+export function locate(car){
+  let best = Infinity
+  let index = 0
+  for(let i=0;i<count;i++){
+    const p = road[i]
+    const d = (p.x-car.x)**2+(p.y-car.y)**2
+    if(d<best){
+      best = d
+      index = i
+    }
+  }
+  const ice = car.x>561 && car.x<698 && Math.abs(car.y-280)<39
+  if(ice) index = entry+(exit-entry)*(750-car.x)/240
+  return {ice,index,d:Math.sqrt(best),center:road[Math.round(index)]}
 }
-function nearest(k){
- let best=Infinity,n
- road.forEach((p,i)=>{let d=(p.x-k.x)**2+(p.y-k.y)**2;if(d<best){best=d;n=i}})
- return n
+export function advance(car,index){
+  const delta = wrap(index-car.progress+count/2)-count/2
+  car.progress += clamp(delta,-12,12)
+  car.lap = clamp(Math.floor(car.progress/count)+1,1,3)
+  return car.progress>=3*count
 }
-const entry=nearest({x:500,y:266}),end=nearest({x:785,y:266})
-function bridge(k){return k.x>490&&k.x<795&&abs(k.y-266)<37}
-function progress(s,n){let d=mod(n-s);return s+(d>N/2?d-N:d)}
-function lap(s){return max(1,min(3,1+Math.floor(s/N)))}

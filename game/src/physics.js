@@ -1,38 +1,59 @@
-function tier(t){return t>=1.2?2:t>=.5?1:0}
-function ice(k){return bridge(k)&&!k.boost}
-function drive(k,dt,gas,turn,slide){
- let drift=slide&&k.v>107&&(turn||k.charge)
- if(drift)k.charge+=dt
- else{
- let level=tier(k.charge)
- if(level&&!slide){k.boost=.36*level+.22;k.dir=k.a;beep(610)}
- k.charge=0
- }
- k.a+=turn*dt*(drift?3.6:2.95)*min(1,abs(k.v)/65)*(k.v<0?-1:1)
- k.dir+=wrap(k.a-k.dir)*min(1,dt*(ice(k)?2:drift?5:16))
- k.v=max(-86,min(225,k.v+dt*(gas?gas*(gas<0?260:160):-k.v*1.6)))
- if(k.boost)k.v=343
- if(ice(k)){k.v=min(92,k.v);k.dir+=dt*sin(time*9)}
- if(drift||k.boost)k.trail.push({...pickPose(k),t:time})
+import {tau,angle,clamp} from './config.js'
+import {point,locate,advance} from './track.js'
+export function kart(id){
+  const progress = -5-Math.floor(id/2)*13
+  const p = point(progress,id%2?23:-23)
+  return {...p,id,progress,lap:1,speed:0,heading:p.dir,spin:0,immune:0,
+    charge:0,boost:0,slow:0,marks:[],item:null,roll:0,time:null}
 }
-function pickPose({x,y,a}){return {x,y,a}}
-function move(k,dt){
- k.x+=cos(k.dir)*dt*k.v;k.y+=sin(k.dir)*dt*k.v
- let n=nearest(k),p=road[n],d=distance(k,p)
- if(bridge(k)){
- n=Math.round(entry+(end-entry)*max(0,min(1,(k.x-500)/285)))
- }else if(d>49){
- k.v*=Math.exp(-4*dt)
- if(d>56){
- let x=(k.x-p.x)/d,y=(k.y-p.y)/d
- k.x=p.x+x*52;k.y=p.y+y*52
- let dot=cos(k.dir)*x+sin(k.dir)*y
- if(dot>0){k.dir=atan2(sin(k.dir)-1.4*y*dot,cos(k.dir)-1.4*x*dot);k.a+=wrap(k.dir-k.a)*.38;k.v*=.76}
- }}
- k.s=progress(k.s,n)
- for(let b of cars)if(k.id<b.id){
- let r=distance(k,b)
- if(r<38&&r>0)for(let axis of ['x','y']){
- let push=(k[axis]-b[axis])*(38-r)/r*.5;k[axis]+=push;b[axis]-=push}
- }
+const epsilon = 1e-9
+export const tier = t=>t+epsilon>=1.2?2:t+epsilon>=.5?1:0
+export function hit(c){
+  if(c.immune>0 || c.time!==null) return false
+  c.spin = .9
+  c.immune = 2.9
+  c.speed *= .27
+  c.charge = c.boost = 0
+  return true
+}
+export const rotation = c=>c.spin>0?tau*(1-c.spin/.9):0
+export function drive(c,key,dt){
+  for(const field of ['spin','immune','boost','slow']){
+    c[field] = c[field]<=dt+epsilon?0:c[field]-dt
+  }
+  const {ice,d,center} = locate(c)
+  const drift = key.drift && c.speed>80 && !c.spin
+  if(drift){
+    c.charge += dt
+    c.marks.push({x:c.x,y:c.y,dir:c.dir})
+  }else{
+    const level = tier(c.charge)
+    if(level) c.boost = level===2?1.28:.65
+    c.charge = 0
+    c.marks.splice(0,2)
+  }
+  if(c.marks.length>64) c.marks.shift()
+  const power = c.spin?0:key.power
+  let limit = c.boost?395:(key.limit||242)
+  if(ice && !c.boost) limit = 85
+  if(c.slow) limit *= .55
+  if(!ice && d>49) limit *= .54
+  const target = c.spin?0:c.boost?limit:power<0?-94:limit*power
+  const rate = c.boost?1100:power<0 || c.speed>limit?500:power?196:103
+  c.speed += clamp(target-c.speed,-rate*dt,rate*dt)
+  if(!c.spin){
+    const turn = clamp(c.speed/60,-1,1)
+    c.dir += key.steer*dt*(drift?4.7:3.45)*turn
+  }
+  c.heading += angle(c.dir-c.heading)*Math.min(1,dt*(ice?2:drift?5:17))
+  c.x += Math.cos(c.heading)*c.speed*dt
+  c.y += Math.sin(c.heading)*c.speed*dt
+  if(!ice && d>57){
+    const normal = Math.atan2(center.y-c.y,center.x-c.x)
+    c.x += Math.cos(normal)*(d-53)
+    c.y += Math.sin(normal)*(d-53)
+    c.heading = normal
+    c.speed = Math.abs(c.speed)*.59
+  }
+  return advance(c,locate(c).index)
 }

@@ -1,44 +1,51 @@
-function reset(){
- phase='menu';time=-3;hazards=[]
- cars=colors.map((_,id)=>{
- let s=-12-20*Math.floor((5-id)/2),p=point(s,id%2?23:-23)
- return {...p,id,s,dir:p.a,v:0,boost:0,charge:0,spin:0,safe:0,roll:0,slow:0,trail:[]}
- })
- boxes=[.14,.31,.72].flatMap(f=>[-34,0,34].map(l=>({...point(N*f,l),ready:-4})))
-}
-function tick(dt){
- if(phase==='menu'||phase==='finish')return
- time+=dt
- if(phase==='count'){
- if(Math.floor(time)!==Math.floor(time-dt))beep(time>=0?880:340)
- if(time<0)return
- phase='race'
- }
- for(let k of cars){
- for(let key of ['boost','safe','slow','roll','spin'])if(k[key]){
- k[key]=max(0,k[key]-dt)
- if(!k[key]&&key==='spin')k.safe=2
- if(!k[key]&&key==='roll')k.item=drawItem(rank().indexOf(k)+1,Math.random())
- }
- k.trail=k.trail.filter(p=>time-p.t<1.35)
- if(k.spin>.76)continue
- if(!k.spin){
- if(k.id)pilot(k,dt)
- else{
- drive(k,dt,+(keys.KeyW||keys.ArrowUp||0)-(keys.KeyS||keys.ArrowDown||0),+(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0),keys.Space||keys.ShiftLeft||keys.ShiftRight)
- if(k.slow)k.v=min(k.v,108)
- }}
- move(k,dt)
- }
- updateItems(dt)
- if(rank()[0].s>=3*N){phase='finish';beep(1100)}
-}
-reset()
-const shot=new URLSearchParams(location.search).get('shot')
-let last=performance.now()
+import {race,step} from './items.js'
+import {controls} from './input.js'
+import {scene} from './render.js'
+import {hud} from './hud.js'
+import {wake,mute,sound} from './audio.js'
+import {arrange} from './shots.js'
+
+const canvas = document.querySelector('canvas')
+const c = canvas.getContext('2d')
+const shot = new URLSearchParams(location.search).get('shot')
+let game = race(sound)
+let state = shot?arrange(game,shot):'start'
+const read = controls(canvas,()=>{
+  if(state==='race' || shot) return
+  game = race(sound)
+  state = 'race'
+  game.clock = -3
+  sound('tick')
+},wake,mute)
+
+let previous = performance.now()
+let debt = 0
 function frame(now){
- let dt=min(.08,(now-last)/1000);last=now;clock+=dt
- while(dt>0){tick(min(dt,.012));dt-=.012}
- paint();requestAnimationFrame(frame)
+  debt += Math.min(.1,(now-previous)/1000)
+  previous = now
+  while(debt>=1/60){
+    debt -= 1/60
+    if(shot || state!=='race') continue
+    if(game.clock<0){
+      const before = Math.ceil(-game.clock)
+      game.clock += 1/60
+      if(game.clock>=0) sound('go')
+      else if(Math.ceil(-game.clock)!==before) sound('tick')
+    }else{
+      step(game,read(),1/60)
+      if(game.cars[0].time!==null){
+        state = 'finish'
+        game.sound = ()=>{}
+        // Resolve the remaining AI places without making the player wait.
+        for(let i=0;i<7200 && game.order[5].time===null;i++){
+          step(game,{},1/60)
+        }
+        game.clock = game.cars[0].time
+      }
+    }
+  }
+  scene(c,game,shot?1.25:now/1000)
+  hud(c,game,state)
+  if(!shot) requestAnimationFrame(frame)
 }
-if(shot){stage(shot);paint()}else requestAnimationFrame(frame)
+frame(previous)

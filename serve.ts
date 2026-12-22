@@ -1,9 +1,16 @@
 import {createServer} from 'node:http'
-import {readFile} from 'node:fs'
-createServer((req,res)=>{
- const path=req.url!.split('?')[0]
- if(!/^\/(index\.html|src\/\w+\.js)?$/.test(path)){res.writeHead(404).end();return}
- readFile('game'+(path==='/'?'/index.html':path),(err,data)=>{
- res.writeHead(err?404:200,{'Content-Type':path.endsWith('.js')?'text/javascript':'text/html;charset=utf-8'}).end(data)
- })
-}).listen(8080,'127.0.0.1')
+import {readFile} from 'node:fs/promises'
+
+createServer(async(req,res)=>{
+  const path = new URL(req.url||'/','http://localhost').pathname
+  const file = path==='/'?'/index.html':path
+  try{
+    if(!/^\/(index\.html|src\/[a-z]+\.js)$/.test(file)) throw Error()
+    const body = await readFile('game'+file)
+    res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':'text/html; charset=utf-8')
+    res.end(body)
+  }catch{
+    res.writeHead(404)
+    res.end()
+  }
+}).listen(8080,()=>console.log('http://localhost:8080'))

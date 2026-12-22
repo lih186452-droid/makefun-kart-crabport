@@ -1,27 +1,79 @@
-const labels=['FISHING NET','PUFFER','SODA','OCTOPUS']
-function drawItem(pos,r){return r<(pos>3?.4:.08)?3:Math.floor((r-(pos>3?.4:.08))/(pos>3?.6:.92)*3)}
-function hit(k){
- if(k.spin||k.safe)return
- k.spin=.9;k.v*=.42;k.boost=k.charge=0;beep(87)
+import {distance,seeded} from './config.js'
+import {point} from './track.js'
+import {hit,kart,drive} from './physics.js'
+import {pilot} from './ai.js'
+export const labels = ['FISHING NET','PUFFER','SODA','OCTOPUS']
+export const octopusChance = rank=>.04+.066*(rank-1)
+export function race(sound=()=>{}){
+  const cars = Array.from({length:6},(_,i)=>kart(i))
+  const boxes = [96,285,609].flatMap(n=>[-33,0,33].map(l=>({...point(n,l),wait:0})))
+  return {cars,boxes,objects:[],order:cars.slice(),clock:0,random:seeded(123),sound}
 }
-function rotation(k){return k.spin?T*(1-k.spin/.9):0}
-function use(k){
- if(k.item==null||k.spin)return
- let type=k.item;k.item=null;beep(430)
- if(type<2)hazards.push({...pickPose(k),owner:k,type,t:0,x:k.x+(type?32:-40)*cos(k.a),y:k.y+(type?32:-40)*sin(k.a)})
- else{
- k.dir=k.a;k.boost=type===2?1.05:1.3
- if(type===3){let list=rank(),b=list[list.indexOf(k)-1];if(b){b.slow=1;k.link=b}}
- }}
-function updateItems(dt){
- for(let h of hazards){
- h.t+=dt
- if(h.type){h.x+=365*dt*cos(h.a);h.y+=365*dt*sin(h.a)
- let p=road[nearest(h)]
- if(distance(h,p)>50&&!bridge(h))h.a=2*atan2(h.y-p.y,h.x-p.x)+PI-h.a}
- for(let k of cars)if(h.owner!==k&&h.t>(h.type?.09:.45)&&distance(k,h)<31&&!k.safe&&!k.spin){hit(k);h.t=10;break}
- }
- hazards=hazards.filter(h=>h.t<(h.type?3:8))
- for(let b of boxes)if(time>b.ready)for(let k of cars)if(k.item==null&&!k.roll&&distance(k,b)<31){
- k.roll=.48;b.ready=time+3;beep(910);break}
+export function use(g,c){
+  if(c.item===null || c.roll || c.spin) return
+  const item = c.item
+  c.item = null
+  if(item<2){
+    const gap = item?32:-36
+    g.objects.push({item,owner:c.id,dir:c.dir,age:0,
+      x:c.x+gap*Math.cos(c.dir),y:c.y+gap*Math.sin(c.dir)})
+  }else{
+    c.boost = 1.45
+    if(item===3){
+      const target = g.order[g.order.indexOf(c)-1]
+      if(target && !target.immune){
+        c.link = target
+        target.slow = 1.6
+      }
+    }
+  }
+  g.sound('boost')
+}
+export function rankCars(g){
+  g.order.sort((a,b)=>(a.time??Infinity)-(b.time??Infinity)||b.progress-a.progress)
+}
+export function step(g,input,dt){
+  g.clock += dt
+  for(const b of g.boxes) b.wait = Math.max(0,b.wait-dt)
+  for(const c of g.cars){
+    if(c.time!==null) continue
+    const key = c.id?pilot(c,g.cars[0]):input
+    const previousBoost = c.boost
+    const finished = drive(c,key,dt)
+    if(!c.id && c.boost>previousBoost) g.sound('boost')
+    if(finished){
+      c.time = g.clock
+      c.item = null
+      if(!c.id) g.sound('finish')
+      continue
+    }
+    if(!c.boost) c.link = null
+    c.roll = Math.max(0,c.roll-dt)
+    if(c.item===null){
+      const b = g.boxes.find(p=>!p.wait && distance(c,p)<29)
+      if(b){
+        b.wait = 2
+        c.roll = .72
+        c.item = g.random()<octopusChance(g.order.indexOf(c)+1)?3:Math.floor(g.random()*3)
+        if(!c.id) g.sound('pickup')
+      }
+    }
+    if(c.id?g.random()<dt*.49:key.use) use(g,c)
+  }
+  for(const o of g.objects){
+    o.age += dt
+    if(o.item){
+      o.x += 408*dt*Math.cos(o.dir)
+      o.y += 408*dt*Math.sin(o.dir)
+    }
+    for(const c of g.cars){
+      if(c.id!==o.owner && distance(c,o)<34 && hit(c)){
+        g.sound('hit')
+        o.age = 20
+        break
+      }
+    }
+  }
+  g.objects = g.objects.filter(o=>o.age<(o.item?2:9))
+  rankCars(g)
 }

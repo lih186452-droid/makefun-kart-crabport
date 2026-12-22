@@ -1,5 +1,14 @@
-const {sin,cos,atan2,hypot,PI,min,max,abs}=Math,T=2*PI
-const colors=['#ff3422','#218aff','#ffbb09','#25ed97','#a769ff','#ff66af'],names=['CHILLI','COBALT','GINGER','MINT','PLUM','PEACH']
-const distance=(a,b)=>hypot(a.x-b.x,a.y-b.y),wrap=a=>atan2(sin(a),cos(a))
-let cars,boxes,hazards,time,phase,clock=0
-function rank(){return [...cars].sort((a,b)=>b.s-a.s)}
+export const names = ['CHILLI','COBALT','GINGER','MINT','PLUM','PEACH']
+export const colors = ['#ff3925','#167aff','#ffb800','#18e8ac','#ad66ff','#ff79aa']
+export const ink = '#171f29'
+export const cream = '#fff1c4'
+export const tau = 2*Math.PI
+export const clamp = (x,a,b)=>Math.max(a,Math.min(x,b))
+export const angle = x=>Math.atan2(Math.sin(x),Math.cos(x))
+export const distance = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+export function seeded(seed){
+  return ()=>{
+    seed = Math.imul(seed,1664525)+1013904223 | 0
+    return (seed>>>0)/4294967296
+  }
+}
